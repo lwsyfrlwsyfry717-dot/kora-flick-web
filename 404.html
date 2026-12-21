@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>جاري التحويل...</title>
+  <script>
+    (function () {
+      var base = "/kora-flick-web/";
+      var path = window.location.pathname || "";
+      var search = window.location.search || "";
+      var hash = window.location.hash || "";
+
+      var code = "";
+      var pathMatch = path.match(/(?:room|join|challenge|r|c)[/\-_]([A-Za-z0-9_-]+)/i);
+      if (pathMatch && pathMatch[1]) {
+        code = pathMatch[1];
+      } else {
+        var segments = path.replace(/^\/+|\/+$/g, "").split("/");
+        if (segments.length > 1) {
+          var last = segments[segments.length - 1];
+          if (last && last !== "index.html" && last !== "404.html" && /^[A-Za-z0-9_-]{3,}$/.test(last)) {
+            code = last;
+          }
+        }
+      }
+
+      var target = base;
+      var params = new URLSearchParams(search);
+      if (code) {
+        var clean = String(code).trim().toUpperCase();
+        if (clean.startsWith("ROOM_")) clean = clean.slice(5);
+        params.set("room", clean);
+        try { localStorage.setItem("kora_pending_room", clean); } catch (e) {}
+      }
+
+      var qs = params.toString();
+      if (qs) target += "?" + qs;
+      if (hash) target += hash;
+
+      window.location.replace(target);
+    })();
+  </script>
+</head>
+<body style="background:#0b0f19;color:#f9fafb;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <p>جاري تحويلك إلى Kora Flick...</p>
+</body>
+</html>
