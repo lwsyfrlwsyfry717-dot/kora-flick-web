@@ -199,7 +199,12 @@ function ensureWeeklyCompetition() {
   const now = Date.now();
   let w = db.weeklyCompetition;
   if (!w || !Number(w.startAt) || !Number(w.endAt)) {
-    w = db.weeklyCompetition = { round: 1, startAt: now, endAt: now + WEEK_MS, scores: {}, lastSettlement: null };
+    // Anchor rounds to Monday 00:00 UTC so a Render restart/deploy cannot
+    // reset the countdown to a fresh seven days.
+    const WEEK_ANCHOR_UTC = Date.UTC(2024, 0, 1); // Monday
+    const elapsedWeeks = Math.max(0, Math.floor((now - WEEK_ANCHOR_UTC) / WEEK_MS));
+    const startAt = WEEK_ANCHOR_UTC + elapsedWeeks * WEEK_MS;
+    w = db.weeklyCompetition = { round: elapsedWeeks + 1, startAt, endAt: startAt + WEEK_MS, scores: {}, lastSettlement: null };
     saveDb();
   }
   let settled = false;
@@ -820,7 +825,7 @@ app.post("/webhook", async (req, res) => {
           const groupText = sanitizeUtf8([
             `⚔️ ${safeAcceptorName} قبل تحدي ${safeCreatorName}!`,
             "",
-            "🔴 المباراة جارية الآن...",
+            "🟡 تم قبول التحدي، بانتظار اتصال اللاعبين وبدء المباراة...",
             `💰 مبلغ الرهان: ${stake} نقطة`
           ].join("\n"));
           const groupMarkup = {
@@ -1409,10 +1414,13 @@ app.post("/api/challenge/accept", async (req, res) => {
       ]
     };
 
-    if (BOT_TOKEN) {
-      await replaceGroupChallengeMessage(ch, updatedText, acceptMarkup);
-    }
+    // Persist and answer the accepting player immediately. Telegram message editing
+    // is deliberately moved off the critical request path to avoid slow acceptance.
     saveDb();
+    if (BOT_TOKEN) {
+      replaceGroupChallengeMessage(ch, updatedText, acceptMarkup)
+        .catch(err => console.error("Accepted challenge group update failed:", err.message));
+    }
 
     return res.json({ ok: true, status: "accepted", acceptedBy: acceptorName, stake: Number(ch.stake) || 0, roomCode, watchUrl });
   } catch (e) {

@@ -586,12 +586,8 @@
             <div class="lobby-tile" id="tile-group" onclick="openGameGroup()"><span>💬</span><span>جروب اللعبة (Kora_7_9)</span></div>
           </div>
 
-          <div class="lobby-invite-card" onclick="copyInviteLink()">
-            <div>
-              <div style="font-size:12px;font-weight:900;color:#f8fafc;">ادعُ صديقك واحصل على 20 نقطة لكل مشترك جديد</div>
-              <div id="invite-stats" style="font-size:10px;color:#94a3b8;margin-top:2px;">تُضاف المكافأة تلقائياً بعد تسجيل صديقك عبر رابطك</div>
-            </div>
-            <span style="font-size:16px;">📤</span>
+          <div class="lobby-grid-2" style="grid-template-columns:1fr;">
+            <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>دعوة صديق • +20 نقطة</span></div>
           </div>
         </div>
       </div>
@@ -745,6 +741,18 @@
         </div>
       </div>
       <div class="modal-desc" id="mf-status-lbl" style="margin-bottom:0;font-size:12px;color:#e2e8f0;font-weight:800;">استعد... تبدأ المباراة خلال ثوانٍ</div>
+    </div>
+  </div>
+
+  <div id="invite-modal" class="overlay-modal">
+    <div class="modal-box" style="max-width:360px;text-align:center;padding:20px 16px;">
+      <div class="hub-header" style="margin-bottom:12px;">
+        <span style="font-size:16px;font-weight:1000;color:#facc15;">📤 ادعُ صديقك</span>
+        <button class="icon-circle" id="btn-close-invite" style="width:28px;height:28px;">✕</button>
+      </div>
+      <div style="font-size:13px;color:#e2e8f0;font-weight:800;line-height:1.8;">احصل على <b style="color:#4ade80;">20 نقطة</b> عن كل صديق جديد ينضم عبر رابطك ويكمل التحقق.</div>
+      <div id="invite-stats" style="font-size:11px;color:#94a3b8;margin:12px 0;">جارٍ تحميل إحصائيات الدعوات...</div>
+      <button class="btn-primary" id="btn-copy-invite" style="width:100%;">نسخ رابط الدعوة 📋</button>
     </div>
   </div>
 
@@ -2401,8 +2409,11 @@
       if (!roomCode || !CHALLENGE_ACCEPT_URL) {
         return Promise.resolve({ ok: false, error: "BAD_ROOM" });
       }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
       return fetch(CHALLENGE_ACCEPT_URL, {
         method: "POST",
+        signal: controller.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           roomCode,
@@ -2413,14 +2424,15 @@
         const data = await r.json().catch(() => ({}));
         if (!r.ok && !data.error) data.error = "ACCEPT_FAILED";
         return data;
-      }).catch(() => ({ ok: false, error: "NETWORK_ERROR" }));
+      }).catch(err => ({ ok: false, error: err && err.name === 'AbortError' ? "ACCEPT_TIMEOUT" : "NETWORK_ERROR" }))
+        .finally(() => clearTimeout(timeoutId));
     }
 
     function connectAsChallengeGuest(roomCode, stake) {
       selectedOnlineStake = Number(stake) || 6;
       currentStake = selectedOnlineStake;
       document.getElementById("search-stake-lbl").textContent = `💰 الرهان: ${currentStake} نقطة`;
-      document.getElementById("search-sub-lbl").textContent = "تم قبول التحدي — جاري الاتصال بصاحب التحدي...";
+      document.getElementById("search-sub-lbl").textContent = "تم القبول بنجاح — ننتظر اتصال صاحب التحدي لبدء المباراة...";
       document.getElementById("search-modal").classList.add("active");
       cleanupOnline(true);
 
@@ -3057,6 +3069,9 @@
     document.getElementById('tile-challenges')?.addEventListener('click', () => openHub('tab-bettors'));
     document.getElementById('tile-leaders')?.addEventListener('click', () => openHub('tab-comp'));
     document.getElementById('tile-live')?.addEventListener('click', () => openHub('tab-live'));
+    document.getElementById('btn-close-invite')?.addEventListener('click', () => document.getElementById('invite-modal').classList.remove('active'));
+    document.getElementById('btn-copy-invite')?.addEventListener('click', copyInviteLink);
+    function openInviteWindow() { document.getElementById('invite-modal').classList.add('active'); fetchReferralStats(); }
     document.getElementById('btn-train-match')?.addEventListener('click', () => {
       cleanupOnline();
       isTrainingMode = true;
@@ -3099,7 +3114,7 @@
 
       if (action === "accept") {
         document.getElementById("search-stake-lbl").textContent = `💰 الرهان: ${stakeFromLink} نقطة`;
-        document.getElementById("search-sub-lbl").textContent = "جاري تأكيد قبول التحدي...";
+        document.getElementById("search-sub-lbl").textContent = "جارٍ التحقق من التحدي والرصيد...";
         document.getElementById("search-modal").classList.add("active");
         acceptServerChallenge(roomCode).then(result => {
           if (!result || !result.ok) {
@@ -3110,7 +3125,9 @@
                 ? "لا يمكنك قبول التحدي الذي أنشأته."
                 : result && result.error === "CHALLENGE_NOT_OPEN"
                   ? "هذا التحدي تم قبوله أو لم يعد متاحاً."
-                  : "تعذر قبول التحدي. تأكد من اتصالك بالإنترنت وحاول مجدداً.";
+                  : result && result.error === "ACCEPT_TIMEOUT"
+                    ? "تأخر رد الخادم. تحقق من اتصالك ثم حاول مرة واحدة بعد تحديث قائمة التحديات."
+                    : "تعذر قبول التحدي. تأكد من اتصالك بالإنترنت وحاول مجدداً.";
             triggerToast(reason, "#ff2233", "#fca5a5", 2800);
             fetchUserPointsFromServer();
             return;
