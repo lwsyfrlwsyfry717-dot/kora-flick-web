@@ -361,7 +361,7 @@ async function syncGroupBoard(targetChatId) {
   const text = buildGroupBoardText();
   const markup = {
     inline_keyboard: [
-      [buildGameLaunchButton("🎮 دخول البوت واللعبة", "play")],
+      [buildGroupGameLaunchButton("🎮 دخول البوت واللعبة", "play")],
       [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
     ]
   };
@@ -412,6 +412,15 @@ function buildGameLaunchButton(text, startParam) {
     ? `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(cleanParam)}`
     : WEBAPP_URL;
   return { text, url: tgUrl };
+}
+
+
+function buildGroupGameLaunchButton(text, startParam) {
+  const cleanParam = String(startParam || "play").trim();
+  return {
+    text,
+    url: `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(cleanParam || "play")}`
+  };
 }
 
 function getReferralLink(userId) {
@@ -647,7 +656,7 @@ app.post("/webhook", async (req, res) => {
           ].join("\n"));
           const groupMarkup = {
             inline_keyboard: [
-              [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
+              [buildGroupGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
               [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
             ]
           };
@@ -1043,7 +1052,7 @@ app.post("/api/challenge", async (req, res) => {
 
     const prize = Math.floor(stake * 1.8);
     const roomDisplay = hideRoomCode ? maskRoomCode(roomCode) : roomCode;
-    const acceptBotUrl = `https://t.me/${BOT_USERNAME}?start=accept_${roomCode}`;
+    const acceptBotUrl = `https://t.me/${BOT_USERNAME}?startapp=accept_${roomCode}`;
 
     const safePlayerName = sanitizeUtf8(playerName || "لاعب");
     const text = sanitizeUtf8([
@@ -1125,19 +1134,48 @@ app.post("/api/challenge/cancel", (req, res) => {
 
 async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
   if (!BOT_TOKEN || !ch) return null;
+
+  // Prefer editing the existing group post. This avoids deleting the challenge
+  // if Telegram rejects the replacement message or its inline keyboard.
   if (ch.messageId) {
-    await telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: ch.messageId }).catch(() => null);
+    const edited = await telegramRequest("editMessageText", {
+      chat_id: CHAT_ID,
+      message_id: ch.messageId,
+      text,
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup
+    }).catch((err) => {
+      console.error("Challenge message edit failed:", err.message);
+      return null;
+    });
+    if (edited && edited.ok) return ch.messageId;
   }
+
+  // If editing is impossible (for example, the old message is not editable),
+  // send the replacement first, then remove the old post only after success.
+  const oldMessageId = ch.messageId;
   const sent = await telegramRequest("sendMessage", {
     chat_id: CHAT_ID,
     text,
     disable_web_page_preview: true,
     reply_markup: replyMarkup
-  }).catch(() => null);
+  }).catch((err) => {
+    console.error("Challenge replacement send failed:", err.message);
+    return null;
+  });
+
   if (sent && sent.ok && sent.result && sent.result.message_id) {
     ch.messageId = sent.result.message_id;
+    if (oldMessageId && oldMessageId !== ch.messageId) {
+      await telegramRequest("deleteMessage", {
+        chat_id: CHAT_ID,
+        message_id: oldMessageId
+      }).catch(() => null);
+    }
     return sent.result.message_id;
   }
+
+  console.error("Challenge message was not updated:", sent && sent.description);
   return null;
 }
 
@@ -1147,7 +1185,7 @@ async function awaitCancelMessage(messageId) {
     chat_id: CHAT_ID,
     message_id: messageId,
     text: "❌ انتهت مهلة التحدي أو ألغاه صاحبه. تمت إعادة الرهان إلى رصيد صاحبه.",
-    reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] }
+    reply_markup: { inline_keyboard: [[buildGroupGameLaunchButton("🎮 العب الآن", "play")]] }
   });
 }
 
@@ -1197,7 +1235,7 @@ app.post("/api/challenge/accept", async (req, res) => {
 
     const acceptMarkup = {
       inline_keyboard: [
-        [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
+        [buildGroupGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
         [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
       ]
     };
@@ -1207,7 +1245,7 @@ app.post("/api/challenge/accept", async (req, res) => {
     }
     saveDb();
 
-    return res.json({ ok: true, status: "accepted", acceptedBy: acceptorName, watchUrl });
+    return res.json({ ok: true, status: "accepted", acceptedBy: acceptorName, stake: Number(ch.stake) || 0, roomCode, watchUrl });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "ACCEPT_ERROR" });
   }
@@ -1270,7 +1308,7 @@ app.post("/api/challenge/finish", async (req, res) => {
     const winnerName = sanitizeName(winner.name || body.winnerName || "فائز");
     const loserName = sanitizeName(loser.name || body.loserName || "خصم");
     const finalText = sanitizeUtf8([`🏆 ${winnerName} فاز على ${loserName}!`, "", `💰 الجائزة: ${computedPrize} نقطة`, "", "يمكنك أنت أيضاً اللعب والفوز 🔥"].join("\n"));
-    const replyMarkup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
+    const replyMarkup = { inline_keyboard: [[buildGroupGameLaunchButton("🎮 العب الآن", "play")]] };
     if (BOT_TOKEN) {
       await replaceGroupChallengeMessage(ch, finalText, replyMarkup);
     }

@@ -29,23 +29,23 @@
     #canvas-container { position: relative; width: 100%; max-width: 100%; flex: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
     canvas { width: 100%; height: 100%; display: block; touch-action: none; }
     #goal-toast {
-      position: absolute; top: 46%; left: 50%; transform: translate(-50%,-50%) scale(.65);
-      background: linear-gradient(135deg, rgba(16, 232, 104, 0.22), rgba(250, 204, 21, 0.24), rgba(15, 23, 42, 0.94));
-      border: 2px solid rgba(250, 204, 21, 0.92); color: #fef08a;
-      padding: 12px 36px; border-radius: 999px; font-size: 34px; font-weight: 900; letter-spacing: 1px;
-      text-shadow: 0 0 22px rgba(250,204,21,.85), 0 3px 8px rgba(0,0,0,.9);
-      pointer-events: none; opacity: 0;
-      transition: opacity .2s ease, transform .3s cubic-bezier(.18,1.5,.38,1);
-      z-index: 15; white-space: nowrap;
-      box-shadow: 0 0 42px rgba(250,204,21,.5), 0 0 24px rgba(16,232,104,.32), 0 14px 32px rgba(0,0,0,.88);
+      position: fixed; top: 10px; left: 50%; transform: translate(-50%, -36px) scale(.96);
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.93));
+      border: 1px solid rgba(250, 204, 21, 0.52); color: #fef08a;
+      padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 0.2px;
+      text-shadow: 0 1px 4px rgba(0,0,0,.6);
+      pointer-events: none; opacity: 0; max-width: calc(100vw - 24px);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      transition: transform .26s cubic-bezier(.2,1.3,.4,1), opacity .22s ease;
+      z-index: 100006; backdrop-filter: blur(8px);
+      box-shadow: 0 10px 24px rgba(0,0,0,.52), 0 0 12px rgba(250,204,21,.16);
     }
-    #goal-toast.show { opacity: 1; transform: translate(-50%,-50%) scale(1.12); }
-    #goal-toast.goal-celebrate { animation: goalPop 0.95s ease-out; }
+    #goal-toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    #goal-toast.goal-celebrate { animation: goalPop 0.55s ease-out; }
     @keyframes goalPop {
-      0% { transform: translate(-50%,-50%) scale(.55) rotate(-3deg); opacity: 0; }
-      25% { transform: translate(-50%,-50%) scale(1.18) rotate(2deg); opacity: 1; }
-      55% { transform: translate(-50%,-50%) scale(1.06) rotate(-1deg); opacity: 1; }
-      100% { transform: translate(-50%,-50%) scale(1.10) rotate(0deg); opacity: 1; }
+      0% { transform: translate(-50%, -18px) scale(.92); opacity: 0; }
+      50% { transform: translate(-50%, 2px) scale(1.03); opacity: 1; }
+      100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
     }
     #train-banner {
       position: fixed; top: 8px; left: 50%; transform: translate(-50%, -48px);
@@ -1547,7 +1547,13 @@
       opponentProfile = m.p1;
       endModalEl.classList.remove('active');
       hubModalEl.classList.remove('active');
-      redGoals = m.s2; greenGoals = m.s1; turn = 'red';
+      redGoals = Number(m.s1) || 0;
+      greenGoals = Number(m.s2) || 0;
+      turn = 'red';
+      if (m.roomCode && online.client && online.connected) {
+        online.state = 'spectating';
+        enterOnlineRoom(String(m.roomCode), 'spectator');
+      }
       updateHudProfiles(); rebuildAllCaches(); setupRound(false);
       triggerToast(`مشاهدة مباشرة: ${m.p1.name} 🆚 ${m.p2.name}`, '#38bdf8', '#bae6fd', 1300);
     }
@@ -2387,6 +2393,65 @@
       }).then(r => r.json()).then(d => { if (d && d.ok) fetchUserPointsFromServer(); return d; }).catch(() => null);
     }
 
+    function acceptServerChallenge(roomCode) {
+      if (!roomCode || !CHALLENGE_ACCEPT_URL) {
+        return Promise.resolve({ ok: false, error: "BAD_ROOM" });
+      }
+      return fetch(CHALLENGE_ACCEPT_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode,
+          acceptorName: saveData.name || "لاعب",
+          initData: (tg && tg.initData) ? tg.initData : ""
+        })
+      }).then(async r => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok && !data.error) data.error = "ACCEPT_FAILED";
+        return data;
+      }).catch(() => ({ ok: false, error: "NETWORK_ERROR" }));
+    }
+
+    function connectAsChallengeGuest(roomCode, stake) {
+      selectedOnlineStake = Number(stake) || 6;
+      currentStake = selectedOnlineStake;
+      document.getElementById("search-stake-lbl").textContent = `💰 الرهان: ${currentStake} نقطة`;
+      document.getElementById("search-sub-lbl").textContent = "تم قبول التحدي — جاري الاتصال بصاحب التحدي...";
+      document.getElementById("search-modal").classList.add("active");
+      cleanupOnline(true);
+
+      ensureMqttConnected(() => {
+        online.state = "searching";
+        enterOnlineRoom(roomCode, "guest", () => {
+          setNetStatus("تم قبول التحدي — جاري دخول المباراة...", "waiting");
+          const startedAt = Date.now();
+          const sendReady = () => {
+            if (online.matchStarted || online.state !== "searching") {
+              if (online.handshakeTimer) {
+                clearInterval(online.handshakeTimer);
+                online.handshakeTimer = null;
+              }
+              return;
+            }
+            if (Date.now() - startedAt > 45000) {
+              if (online.handshakeTimer) {
+                clearInterval(online.handshakeTimer);
+                online.handshakeTimer = null;
+              }
+              triggerToast("تعذر الاتصال بصاحب التحدي. حاول الدخول مرة أخرى.", "#ff2233", "#fca5a5", 2500);
+              document.getElementById("search-modal").classList.remove("active");
+              cleanupOnline(true);
+              return;
+            }
+            sendOnline({ type: "guest_ready", stake: currentStake, profile: getMyOnlineProfile() });
+          };
+          sendReady();
+          if (online.handshakeTimer) clearInterval(online.handshakeTimer);
+          online.handshakeTimer = setInterval(sendReady, 900);
+        });
+      });
+    }
+
     const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
     const TOPIC_PREFIX = 'rashq_comp_bet_tg_v1';
     const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle' };
@@ -2476,7 +2541,7 @@
             saveCompBoardCache();
           }
           if (online.state === 'searching' && msg.stake === selectedOnlineStake && msg.id !== online.peerId && online.peerId < msg.id) {
-            const rc = (online.peerId.slice(1,4) + msg.id.slice(1,4)).toUpperCase();
+            const rc = String(online.roomCode || (online.peerId.slice(1,4) + msg.id.slice(1,4))).toUpperCase();
             clearInterval(online.lobbyTimer); online.lobbyTimer = null; online.state = 'playing';
             enterOnlineRoom(rc, 'host', () => online.client.publish(`${TOPIC_PREFIX}/direct/${msg.id}`, JSON.stringify({ type: 'match_found', roomCode: rc, stake: selectedOnlineStake, hostProfile: getMyOnlineProfile(), sender: online.peerId })));
             setNetStatus('تم إيجاد خصم بنفس الرهان! جاري البدء...', 'online');
@@ -2488,11 +2553,26 @@
       }
 
       if (topic === `${TOPIC_PREFIX}/direct/${online.peerId}` && msg.type === 'match_found' && online.state === 'searching') {
-        clearInterval(online.lobbyTimer); online.lobbyTimer = null; online.state = 'playing';
+        clearInterval(online.lobbyTimer); online.lobbyTimer = null;
         currentStake = msg.stake || selectedOnlineStake;
-        enterOnlineRoom(msg.roomCode, 'guest', () => {
-          const sr = () => { if (!online.matchStarted && online.state === 'playing') sendOnline({ type: 'guest_ready', stake: currentStake || selectedOnlineStake, profile: getMyOnlineProfile() }); else { clearInterval(online.handshakeTimer); online.handshakeTimer = null; } };
-          sr(); online.handshakeTimer = setInterval(sr, 900);
+        const ownPendingRoomCode = online.roomCode;
+        const matchedRoomCode = String(msg.roomCode || "").toUpperCase();
+        if (ownPendingRoomCode && ownPendingRoomCode !== matchedRoomCode) {
+          cancelServerChallenge(ownPendingRoomCode);
+        }
+        acceptServerChallenge(matchedRoomCode).then(result => {
+          if (!result || !result.ok) {
+            cleanupOnline(true);
+            document.getElementById("search-modal").classList.remove("active");
+            const reason = result && result.error === "INSUFFICIENT_POINTS"
+              ? "رصيدك لا يكفي لقبول هذا التحدي."
+              : "تعذر تسجيل قبول التحدي على الخادم. حاول مرة أخرى.";
+            triggerToast(reason, "#ff2233", "#fca5a5", 2600);
+            fetchUserPointsFromServer();
+            return;
+          }
+          online.state = 'searching';
+          connectAsChallengeGuest(matchedRoomCode, currentStake);
         });
         return;
       }
@@ -2510,8 +2590,8 @@
           if (online.handshakeTimer) { clearInterval(online.handshakeTimer); online.handshakeTimer = null; }
           if (!online.matchStarted) { online.matchStarted = true; online.state = 'playing'; showMatchFoundCountdown(msg.profile, () => { startMatch(msg.stake || currentStake, msg.profile, 'online'); startHeartbeat(); }); }
         } else if (msg.type === 'aim' && matchMode === 'online') remoteAimDiscId = msg.discId;
-        else if (msg.type === 'shot' && matchMode === 'online') { const d = discs.find(i => i.id === msg.discId); if (d) executeShot(d, msg.vx, msg.vy); }
-        else if (msg.type === 'goal' && matchMode === 'online' && online.role === 'guest') {
+        else if (msg.type === 'shot' && (matchMode === 'online' || (matchMode === 'spectate' && online.role === 'spectator'))) { const d = discs.find(i => i.id === msg.discId); if (d) executeShot(d, msg.vx, msg.vy); }
+        else if (msg.type === 'goal' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           goalLock = false;
           handleGoal(msg.teamScored);
@@ -2519,16 +2599,16 @@
           if (msg.nextTurn) turn = msg.nextTurn;
           syncHud();
         }
-        else if (msg.type === 'round_reset' && matchMode === 'online' && online.role === 'guest') {
+        else if (msg.type === 'round_reset' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           if (typeof msg.goalResetStyle === 'number') goalResetStyle = msg.goalResetStyle;
           setupRound(false); turn = msg.turn; syncHud();
         }
-        else if (msg.type === 'sync' && matchMode === 'online' && online.role === 'guest') {
+        else if (msg.type === 'sync' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           for (const sd of msg.discs) { const d = discs.find(i => i.id === sd.id); if (d) { d.x = sd.x; d.y = sd.y; d.px = sd.x; d.py = sd.y; d.vx = 0; d.vy = 0; } }
           turn = msg.turn; redGoals = msg.redGoals; greenGoals = msg.greenGoals; if (!goalLock && phase !== 'game_over') phase = 'aiming'; timer = 15; syncHud();
-        } else if (msg.type === 'timeout_turn' && matchMode === 'online' && online.role === 'guest') { turn = msg.turn; timer = 15; syncHud(); }
+        } else if (msg.type === 'timeout_turn' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) { turn = msg.turn; timer = 15; syncHud(); }
         else if (msg.type === 'emoji' && matchMode === 'online') showEmojiToast(`${opponentProfile.name}: ${msg.emoji}`);
         else if (msg.type === 'rematch' && matchMode === 'online') {
           const rc = (online.peerId.slice(1, 4) + Math.random().toString(36).slice(2, 5)).toUpperCase();
@@ -2751,6 +2831,7 @@
 
     function getMergedPublicLeaderboard() {
       const byKey = new Map();
+      const nameToKey = new Map();
       const myTgId = String(getTelegramUserId() || '');
       const myNameKey = String(saveData.name || '').trim().toLowerCase();
 
@@ -2758,8 +2839,10 @@
         if (!p || !p.name) return;
         const idStr = String(p.id || p.userId || '').trim();
         const nameKey = String(p.name).trim().toLowerCase();
-        const key = idStr || nameKey;
-        if (!key) return;
+        if (!idStr && !nameKey) return;
+        const existingKeyByName = nameKey ? nameToKey.get(nameKey) : null;
+        const key = (idStr && byKey.has(idStr)) ? idStr : (existingKeyByName || idStr || nameKey);
+        if (nameKey && !nameToKey.has(nameKey)) nameToKey.set(nameKey, key);
         const prev = byKey.get(key);
         const entry = {
           id: idStr || (prev ? prev.id : ''),
@@ -3010,31 +3093,63 @@
 
     function handleTelegramStartParam() {
       const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-      if (!sp || !sp.startsWith("join_")) return;
-      const parts = sp.split("_");
-      if (parts.length < 3) return;
-      const roomCode = parts[1].toUpperCase();
-      const stake = Number(parts[2]) || 6;
-      if (online.roomCode && roomCode === online.roomCode) {
-        triggerToast('لا يمكنك اللعب ضد نفسك', '#ff2233', '#fca5a5', 1500);
+      if (!sp) return;
+      const parts = String(sp).split("_");
+      const action = parts[0];
+      if (action !== "accept" && action !== "join" && action !== "watch") return;
+      const roomCode = String(parts[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+      const stakeFromLink = Number(parts[2]) || 6;
+      if (!roomCode) return;
+
+      if (action === "watch") {
+        document.getElementById("search-stake-lbl").textContent = `👁 مشاهدة المباراة • رهان ${stakeFromLink}`;
+        document.getElementById("search-sub-lbl").textContent = "جاري البحث عن بث المباراة...";
+        document.getElementById("search-modal").classList.add("active");
+        cleanupOnline(true);
+        ensureMqttConnected(() => {
+          const startedAt = Date.now();
+          const watchTimer = setInterval(() => {
+            const live = remoteLiveMatches[roomCode];
+            if (live && Date.now() - Number(live.ts || 0) < 12000) {
+              clearInterval(watchTimer);
+              document.getElementById("search-modal").classList.remove("active");
+              startSpectateMatch({ ...live, roomCode });
+              triggerToast("تم فتح مشاهدة المباراة المباشرة", "#38bdf8", "#bae6fd", 1800);
+            } else if (Date.now() - startedAt > 30000) {
+              clearInterval(watchTimer);
+              document.getElementById("search-modal").classList.remove("active");
+              triggerToast("لم نعثر على بث نشط لهذه المباراة", "#ff2233", "#fca5a5", 2200);
+            }
+          }, 500);
+        });
         return;
       }
-      selectedOnlineStake = stake;
-      currentStake = stake;
-      document.getElementById("search-stake-lbl").textContent = `💰 الرهان: ${stake} نقطة`;
-      document.getElementById("search-modal").classList.add("active");
-      cleanupOnline(true);
-      ensureMqttConnected(() => {
-        online.state = "searching";
-        enterOnlineRoom(roomCode, "guest", () => {
-          setNetStatus("جاري الانضمام للمباراة...", "waiting");
-          const sr = () => {
-            if (!online.matchStarted && online.state === "searching") sendOnline({ type: "guest_ready", stake: currentStake || selectedOnlineStake, profile: getMyOnlineProfile() });
-          };
-          sr();
-          online.handshakeTimer = setInterval(sr, 1000);
+
+      if (action === "accept") {
+        document.getElementById("search-stake-lbl").textContent = `💰 الرهان: ${stakeFromLink} نقطة`;
+        document.getElementById("search-sub-lbl").textContent = "جاري تأكيد قبول التحدي...";
+        document.getElementById("search-modal").classList.add("active");
+        acceptServerChallenge(roomCode).then(result => {
+          if (!result || !result.ok) {
+            document.getElementById("search-modal").classList.remove("active");
+            const reason = result && result.error === "INSUFFICIENT_POINTS"
+              ? "رصيدك لا يكفي لقبول هذا الرهان."
+              : result && result.error === "CANNOT_ACCEPT_OWN_CHALLENGE"
+                ? "لا يمكنك قبول التحدي الذي أنشأته."
+                : result && result.error === "CHALLENGE_NOT_OPEN"
+                  ? "هذا التحدي تم قبوله أو لم يعد متاحاً."
+                  : "تعذر قبول التحدي. تأكد من اتصالك بالإنترنت وحاول مجدداً.";
+            triggerToast(reason, "#ff2233", "#fca5a5", 2800);
+            fetchUserPointsFromServer();
+            return;
+          }
+          connectAsChallengeGuest(roomCode, Number(result.stake) || stakeFromLink);
+          fetchUserPointsFromServer();
         });
-      });
+        return;
+      }
+
+      connectAsChallengeGuest(roomCode, stakeFromLink);
     }
 
     window.addEventListener('resize', resizeCanvas);
