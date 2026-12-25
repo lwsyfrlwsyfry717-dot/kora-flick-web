@@ -29,10 +29,10 @@
     #canvas-container { position: relative; width: 100%; max-width: 100%; flex: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
     canvas { width: 100%; height: 100%; display: block; touch-action: none; }
     #goal-toast {
-      position: fixed; top: 10px; left: 50%; transform: translate(-50%, -36px) scale(.96);
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.94);
       background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.93));
       border: 1px solid rgba(250, 204, 21, 0.52); color: #fef08a;
-      padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 0.2px;
+      padding: 9px 24px; border-radius: 999px; font-size: 20px; font-weight: 950; letter-spacing: 0.2px;
       text-shadow: 0 1px 4px rgba(0,0,0,.6);
       pointer-events: none; opacity: 0; max-width: calc(100vw - 24px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -40,12 +40,12 @@
       z-index: 100006; backdrop-filter: blur(8px);
       box-shadow: 0 10px 24px rgba(0,0,0,.52), 0 0 12px rgba(250,204,21,.16);
     }
-    #goal-toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    #goal-toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
     #goal-toast.goal-celebrate { animation: goalPop 0.55s ease-out; }
     @keyframes goalPop {
-      0% { transform: translate(-50%, -18px) scale(.92); opacity: 0; }
-      50% { transform: translate(-50%, 2px) scale(1.03); opacity: 1; }
-      100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+      0% { transform: translate(-50%, -50%) scale(.88); opacity: 0; }
+      50% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
     }
     #train-banner {
       position: fixed; top: 8px; left: 50%; transform: translate(-50%, -48px);
@@ -164,6 +164,7 @@
     .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
     .status-dot.online { background: #1aff3c; box-shadow: 0 0 8px #1aff3c; }
     .status-dot.waiting { background: #facc15; box-shadow: 0 0 8px #facc15; }
+
     .game-weekly-hero{position:relative;overflow:hidden;padding:15px 14px 12px;margin:0 0 14px;border-radius:19px;border:1px solid rgba(245,190,70,.38);background:radial-gradient(ellipse at 50% -25%,rgba(250,204,21,.23),transparent 58%),linear-gradient(145deg,rgba(21,31,52,.98),rgba(8,13,25,.98));box-shadow:0 12px 30px rgba(0,0,0,.22)}
     .game-weekly-hero:after{content:"⚽";position:absolute;left:-9px;bottom:18px;font-size:74px;opacity:.055;transform:rotate(-18deg);pointer-events:none}
     .game-weekly-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -495,7 +496,7 @@
 
     <div id="canvas-container">
       <canvas id="gameCanvas"></canvas>
-      <div id="goal-toast">⚽ هدف! ✨</div>
+      <div id="goal-toast">هدف!</div>
       <div id="emoji-toast">🔥</div>
     </div>
   </div>
@@ -505,7 +506,7 @@
   <div id="kf-forfeit-modal" class="kf-forfeit-modal">
     <div class="kf-forfeit-card" role="dialog" aria-modal="true">
       <div class="kf-forfeit-title">⚠️ تنبيه قبل مغادرة المباراة</div>
-      <div class="kf-forfeit-body">لم يتم إرجاع النقاط لك لأنك لم تكمل المباراة، والنقاط تذهب لخصمك. هل تريد الخروج؟</div>
+      <div class="kf-forfeit-body">إذا خرجت الآن فسيتم خصم نقاط الرهان من رصيدك وتُحتسب لخصمك. هل تريد الخروج؟</div>
       <div class="kf-forfeit-actions">
         <button type="button" class="kf-btn-cancel-exit" id="kf-btn-cancel-exit">إلغاء الخروج</button>
         <button type="button" class="kf-btn-exit" id="kf-btn-confirm-exit">خروج</button>
@@ -891,8 +892,8 @@
           if (parsed) {
             const endT = (parsed.compEndTime && parsed.compEndTime > 0) ? parsed.compEndTime : (Date.now() + WEEK_MS);
             let cachedPts = Number.isFinite(Number(parsed.points)) ? Math.max(0, Number(parsed.points)) : 0;
-            let claimed = Boolean(parsed.welcomeBonusClaimed);
-            if (!claimed) { cachedPts = Math.max(cachedPts, 6); claimed = true; }
+            const claimed = Boolean(parsed.welcomeBonusClaimed);
+            // مكافأة البداية يمنحها الخادم مرة واحدة فقط؛ لا نعيد تعبئة الرصيد محلياً عند كل فتح.
             return { ...base, ...parsed, points: cachedPts, compEndTime: endT, compRound: parsed.compRound || 1, welcomeBonusClaimed: claimed, name: tgUserName || parsed.name || base.name, photoUrl: tgUserPhoto || parsed.photoUrl || '', competitors: [] };
           }
         }
@@ -1045,18 +1046,18 @@
         'rgba(74, 222, 128, 0.76)',
         'rgba(248, 250, 252, 0.72)'
       ];
-      // فقعات احتفال خفيفة وأنيقة تحيط بكلمة هدف
-      for (let i = 0; i < 18; i++) {
-        const ang = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.35;
-        const spd = 0.9 + Math.random() * 2.6;
+      // فقاعات قليلة وصغيرة تظهر فوق كلمة «هدف!» في منتصف الملعب.
+      for (let i = 0; i < 6; i++) {
+        const ang = -Math.PI / 2 + (i - 2.5) * 0.34;
+        const spd = 0.45 + Math.random() * 0.65;
         particles.push({
-          x: cx + (Math.random() - 0.5) * 52,
-          y: cy + (Math.random() - 0.5) * 26,
+          x: cx + (i - 2.5) * 13 + (Math.random() - 0.5) * 4,
+          y: cy - 34 - Math.random() * 9,
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 0.55,
-          r: 3.5 + Math.random() * 5.8,
+          vy: -0.65 - Math.random() * 0.55,
+          r: 2.1 + Math.random() * 2.0,
           life: 1.0,
-          decay: 0.42 + Math.random() * 0.28,
+          decay: 0.72 + Math.random() * 0.22,
           col: festivePalette[i % festivePalette.length],
           kind: 'goal'
         });
@@ -1641,12 +1642,12 @@
     }
 
     function notifyChallengeFinish(won, stake, prize) {
-      if (matchMode !== 'online' || !online.roomCode) return;
+      if (matchMode !== 'online' || !online.roomCode) return Promise.resolve(null);
       const myId = getTelegramUserId();
       const oppId = (opponentProfile && opponentProfile.userId) ? Number(opponentProfile.userId) : null;
       const winnerName = won ? saveData.name : (opponentProfile.name || 'الخصم');
       const loserName = won ? (opponentProfile.name || 'الخصم') : saveData.name;
-      fetch(CHALLENGE_FINISH_URL, {
+      return fetch(CHALLENGE_FINISH_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1670,6 +1671,8 @@
             } else {
               fetchUserPointsFromServer();
             }
+          } else if (d && d.deduplicated) {
+            fetchUserPointsFromServer();
           }
         })
         .catch(() => {});
@@ -2309,26 +2312,27 @@
       searchStartedAt = Date.now();
       const elapsedEl = document.getElementById('search-elapsed-lbl');
       const subEl = document.getElementById('search-sub-lbl');
-      if (subEl) subEl.textContent = '🕒 البحث عن شخص يستمر ٢٠ ثانية إلى دقيقة • بانتظار انضمام لاعب حقيقي';
-      if (elapsedEl) elapsedEl.textContent = '⏱️ الوقت المنقضي: 0 ثانية (النافذة: 20 - 60 ثانية)';
+      if (subEl) subEl.textContent = '🕒 التحدي متاح لمدة تصل إلى 10 دقائق • اترك اللعبة مفتوحة حتى ينضم الخصم';
+      if (elapsedEl) elapsedEl.textContent = '⏱️ الوقت المنقضي: 0 ثانية (المهلة: 10 دقائق)';
 
       searchElapsedTimer = setInterval(() => {
         if (online.state !== 'searching') { stopSearchWindow(); return; }
         const sec = Math.floor((Date.now() - searchStartedAt) / 1000);
         const progEl = document.getElementById('search-progress-fill');
-        if (progEl) progEl.style.width = `${Math.min(100, Math.max(8, (sec / 60) * 100))}%`;
+        if (progEl) progEl.style.width = `${Math.min(100, Math.max(8, (sec / 600) * 100))}%`;
         if (elapsedEl) {
-          if (sec < 20) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • جاري مسح الغرف (20 - 60 ثانية)`;
-          else if (sec <= 60) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • نافذة البحث النشطة (20 - 60 ثانية)`;
-          else elapsedEl.textContent = `⏱️ انتهت نافذة البحث (${sec} ثانية) • يمكنك إعادة المحاولة`;
+          if (sec < 20) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • جاري البحث عن خصم`;
+          else if (sec <= 600) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • التحدي متاح لمدة 10 دقائق`;
+          else elapsedEl.textContent = `⏱️ انتهت مهلة التحدي • يمكنك إعادة المحاولة`;
         }
-        if (sec >= 60 && online.state === 'searching') {
+        // تبقى غرفة صاحب التحدي مفتوحة طوال مهلة التحدي في الخادم (10 دقائق).
+        if (sec >= 600 && online.state === 'searching') {
           const expiredRoom = online.roomCode;
           cleanupOnline(true);
           stopSearchWindow();
           document.getElementById('search-modal').classList.remove('active');
           cancelServerChallenge(expiredRoom);
-          triggerToast('لم يتم العثور على خصم خلال دقيقة، تمت إعادة الرهان إلى رصيدك', '#facc15', '#fef08a', 2200);
+          triggerToast('انتهت مهلة التحدي؛ لم يتم خصم أي نقاط لعدم بدء مباراة', '#facc15', '#fef08a', 2400);
         }
       }, 1000);
     }
@@ -2830,71 +2834,39 @@
     }
 
     function getMergedPublicLeaderboard() {
-      const byKey = new Map();
-      const nameToKey = new Map();
+      // لوحة البطولة الأسبوعية مصدرها الوحيد API المسابقة؛ لا نخلطها باللوحة العامة أو لاعبي اللوبي.
+      const byTelegramId = new Map();
       const myTgId = String(getTelegramUserId() || '');
-      const myNameKey = String(saveData.name || '').trim().toLowerCase();
 
-      const addPlayer = (p, sourcePriority = 1) => {
-        if (!p || !p.name) return;
-        const idStr = String(p.id || p.userId || '').trim();
-        const nameKey = String(p.name).trim().toLowerCase();
-        if (!idStr && !nameKey) return;
-        const existingKeyByName = nameKey ? nameToKey.get(nameKey) : null;
-        const key = (idStr && byKey.has(idStr)) ? idStr : (existingKeyByName || idStr || nameKey);
-        if (nameKey && !nameToKey.has(nameKey)) nameToKey.set(nameKey, key);
-        const prev = byKey.get(key);
+      (Array.isArray(weeklyLeaderboard) ? weeklyLeaderboard : []).forEach(p => {
+        if (!p) return;
+        const numericId = Number(p.id || p.userId);
+        if (!Number.isSafeInteger(numericId) || numericId <= 0) return;
+        const id = String(numericId);
+        const points = Math.max(0, Number(p.points) || 0);
+        if (points <= 0) return;
         const entry = {
-          id: idStr || (prev ? prev.id : ''),
-          name: p.name || (prev ? prev.name : 'لاعب'),
-          photoUrl: p.photoUrl || (prev ? prev.photoUrl : ''),
-          emoji: p.emoji || (prev ? prev.emoji : (p.name ? String(p.name).charAt(0) : '⚽')),
-          points: Number(p.points) || 0,
-          wins: Number(p.wins) || 0,
-          losses: Number(p.losses) || 0,
-          played: Number(p.played) || ((Number(p.wins) || 0) + (Number(p.losses) || 0)),
-          isMe: Boolean((myTgId && idStr === myTgId) || (myNameKey && nameKey === myNameKey && !idStr)),
-          _prio: sourcePriority
+          id,
+          userId: id,
+          name: p.name || 'لاعب',
+          photoUrl: p.photoUrl || '',
+          emoji: p.emoji || (p.name ? String(p.name).charAt(0) : '⚽'),
+          points,
+          wins: Math.max(0, Number(p.wins) || 0),
+          losses: Math.max(0, Number(p.losses) || 0),
+          played: Math.max(0, Number(p.played) || 0),
+          isMe: Boolean(myTgId && id === myTgId),
+          lv: 1 + Math.max(0, Number(p.wins) || 0)
         };
-        if (!prev) {
-          byKey.set(key, entry);
-        } else {
-          byKey.set(key, {
-            ...prev,
-            ...entry,
-            photoUrl: entry.photoUrl || prev.photoUrl,
-            points: entry._prio >= prev._prio ? Math.max(entry.points, prev.points) : prev.points,
-            wins: Math.max(entry.wins, prev.wins),
-            losses: Math.max(entry.losses, prev.losses),
-            played: Math.max(entry.played, prev.played),
-            isMe: entry.isMe || prev.isMe,
-            _prio: Math.max(entry._prio, prev._prio)
-          });
+        const previous = byTelegramId.get(id);
+        if (!previous || entry.points > previous.points || (entry.points === previous.points && entry.wins > previous.wins)) {
+          byTelegramId.set(id, entry);
         }
-      };
+      });
 
-      // 1) بيانات اللوبي المباشرة عبر MQTT (تحديث فوري بين جميع المتواجدين)
-      Object.values(compBoardPlayers || {}).forEach(p => addPlayer(p, 1));
-      // 2) ليدربورد السيرفر العام
-      (serverLeaderboard || []).forEach(p => addPlayer(p, 2));
-      // 3) ليدربورد البطولة الأسبوعية الرسمي
-      (weeklyLeaderboard || []).forEach(p => addPlayer(p, 3));
-      // 4) اللاعب الحالي لضمان ظهوره فوراً بعد أي تحديث
-      addPlayer({
-        id: myTgId || online.peerId,
-        name: saveData.name,
-        photoUrl: saveData.photoUrl || '',
-        emoji: saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '🔥'),
-        points: saveData.points || 0,
-        wins: saveData.wins || 0,
-        losses: saveData.losses || 0,
-        played: saveData.played || ((saveData.wins || 0) + (saveData.losses || 0))
-      }, 3);
-
-      return Array.from(byKey.values())
-        .sort((a, b) => (b.points - a.points) || (b.wins - a.wins))
-        .slice(0, 14)
-        .map(p => ({ ...p, lv: 1 + (Number(p.wins) || 0) }));
+      return Array.from(byTelegramId.values())
+        .sort((a, b) => (b.points - a.points) || (b.wins - a.wins) || (Number(a.id) - Number(b.id)))
+        .slice(0, 14);
     }
 
     function renderCompTab() {
@@ -3157,6 +3129,7 @@
     updateHudProfiles();
     setupRound(false);
     renderAllHub();
+    renderWeeklyVerification();
     syncUserPointsToServer();
     fetchUserPointsFromServer();
     fetchLeaderboardFromServer();
@@ -3166,7 +3139,8 @@
     // === 1) تتبع 3 أدوار فائتة بسبب بطء الإنترنت ===
     const missedTurnsByTeam = { red: 0, green: 0 };
     function isMatchActiveForForfeit() {
-      return matchMode === 'online' && !isTrainingMode && phase !== 'game_over';
+      // لا نعرض تحذير الخروج أثناء البحث أو قبل العثور على خصم وبدء المباراة فعلياً.
+      return matchMode === 'online' && online.matchStarted && online.state === 'playing' && !isTrainingMode && phase !== 'game_over';
     }
     function resetMissedTurns(team) {
       if (team === 'red' || team === 'green') missedTurnsByTeam[team] = 0;
@@ -3211,6 +3185,8 @@
     let allowDirectExitOnce = false;
     function openForfeitGuard() {
       if (!isMatchActiveForForfeit() || allowDirectExitOnce) return false;
+      const body = forfeitModalEl?.querySelector('.kf-forfeit-body');
+      if (body) body.textContent = `إذا خرجت الآن فسيتم خصم ${currentStake} نقطة من رصيدك وتُحتسب لخصمك. هل تريد الخروج؟`;
       if (forfeitModalEl) { forfeitModalEl.classList.add('open'); return true; }
       return false;
     }
@@ -3220,11 +3196,12 @@
     document.getElementById('kf-btn-confirm-exit')?.addEventListener('click', () => {
       forfeitModalEl?.classList.remove('open');
       allowDirectExitOnce = true;
-      const notice = 'لم يتم إرجاع النقاط لك لأنك لم تكمل المباراة، والنقاط تذهب لخصمك.';
+      const notice = `انسحبت من المباراة؛ سيتم خصم ${currentStake} نقطة من رصيدك وتُحتسب لخصمك.`;
       triggerToast(notice, '#ff2233', '#fca5a5', 2200);
       if (matchMode === 'online') {
-        cleanupOnline(false);
+        // أرسل تسوية الانسحاب قبل تنظيف رمز الغرفة؛ وإلا لن يصل طلب الخصم للخادم.
         showEndScreen(false, notice);
+        cleanupOnline(false);
       } else {
         openHub('tab-bet');
       }
