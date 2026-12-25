@@ -13,7 +13,8 @@ if (!BOT_TOKEN) {
 } else if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(BOT_TOKEN)) {
   console.warn("⚠️ BOT_TOKEN format looks unusual. Verify it matches @BotFather without spaces or prefixes.");
 }
-const CHAT_ID = process.env.CHAT_ID || "@Kora_7_9";
+const RAW_CHAT_ID = String(process.env.CHAT_ID || "@Kora_7_9").trim();
+const CHAT_ID = (/^-?\d+$/.test(RAW_CHAT_ID) || RAW_CHAT_ID.startsWith("@")) ? RAW_CHAT_ID : `@${RAW_CHAT_ID}`;
 const BOT_USERNAME = process.env.BOT_USERNAME || "O_yi_op_bot";
 const GROUP_URL = process.env.GROUP_URL || "https://t.me/Kora_7_9";
 const ADMIN_CONTACT_URL = process.env.ADMIN_CONTACT_URL || `https://t.me/${BOT_USERNAME}`;
@@ -270,11 +271,12 @@ async function telegramRequest(method, payload) {
   }
 }
 
-const SKIP_GROUP_CHECK = String(process.env.SKIP_GROUP_CHECK || "").toLowerCase() === "true";
+const SKIP_GROUP_CHECK = String(process.env.SKIP_GROUP_CHECK || "true").toLowerCase() !== "false";
 const GROUP_CHAT_IDS = String(process.env.CHAT_ID || "@Kora_7_9")
   .split(",")
   .map((s) => s.trim())
-  .filter(Boolean);
+  .filter(Boolean)
+  .map((s) => (/^-?\d+$/.test(s) || s.startsWith("@") ? s : `@${s}`));
 
 async function checkMembershipDetail(userId) {
   if (SKIP_GROUP_CHECK) return { joined: true, reason: "SKIPPED" };
@@ -440,21 +442,61 @@ function buildMainMenuText(user) {
   ].join("\n"));
 }
 
-function buildMainMenuKeyboard(user) {
+function buildFreePointsKeyboard(user) {
   const referralLink = getReferralLink(user.id);
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent("⚽ انضم إلى كورة فليك والعب معي!")}`;
   const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return {
     inline_keyboard: [
-      [buildGameLaunchButton("🎮 دخول اللعبة", "play")],
-      [{ text: claimedToday ? "✅ استلمت الهدية اليومية" : "🎁 استلام الهدية اليومية +3", callback_data: "daily_gift" }],
-      [{ text: "💸 تحويل النقاط", callback_data: "transfer_start" }],
-      [{ text: "👥 مشاركة رابط دعوتك", url: shareUrl }],
-      [{ text: "🔗 فتح رابط الإحالة", url: referralLink }],
-      [{ text: "📩 التواصل مع الإدارة", callback_data: "contact_start" }],
       [
-        { text: "🔄 تحديث الحساب", callback_data: "refresh_me" },
+        { text: claimedToday ? "✅ الهدية مستلمة" : "🎁 الهدية اليومية +3", callback_data: "daily_gift" },
+        { text: "👥 مشاركة الدعوة", url: shareUrl }
+      ],
+      [
+        { text: "🔗 فتح رابط الإحالة", url: referralLink },
+        { text: "🔄 تحديث", callback_data: "free_points" }
+      ],
+      [
+        { text: "⬅️ رجوع للقائمة", callback_data: "refresh_me" }
+      ]
+    ]
+  };
+}
+
+function buildFreePointsText(user) {
+  const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
+  const referralLink = getReferralLink(user.id);
+  const claimedToday = user.dailyGiftDate === getDailyDateKey();
+  return sanitizeUtf8([
+    "╔════════════════════════════╗",
+    "🎁  نـقـاط مـجـانـيـة | KORA FLICK  🎁",
+    "╚════════════════════════════╝",
+    "",
+    `💎 رصيدك الحالي: ${Number(user.points) || 0} نقطة`,
+    `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة الآن"}`,
+    `👥 المدعوون: ${referralCount} | 🏅 نقاط الإحالات: ${Number(user.referralPoints) || 0}`,
+    "",
+    "🔗 رابط الإحالة الخاص بك:",
+    referralLink,
+    "",
+    "اختر طريقة الحصول على النقاط من الأزرار بالأسفل 👇"
+  ].join("\n"));
+}
+
+function buildMainMenuKeyboard(user) {
+  return {
+    inline_keyboard: [
+      [buildGameLaunchButton("🎮 دخول اللعبة", "play")],
+      [
+        { text: "🎁 نقاط مجانية", callback_data: "free_points" },
+        { text: "💸 تحويل النقاط", callback_data: "transfer_start" }
+      ],
+      [
+        { text: "📩 التواصل مع الإدارة", callback_data: "contact_start" },
         { text: "💬 جروب اللعبة", url: GROUP_URL }
+      ],
+      [
+        { text: "🔄 تحديث الحساب", callback_data: "refresh_me" }
       ]
     ]
   };
@@ -859,6 +901,25 @@ app.post("/webhook", async (req, res) => {
         return res.sendStatus(200);
       }
 
+      if (data === "free_points") {
+        const edited = await telegramRequest("editMessageText", {
+          chat_id: chatId,
+          message_id: messageId,
+          text: buildFreePointsText(user),
+          disable_web_page_preview: true,
+          reply_markup: buildFreePointsKeyboard(user)
+        }).catch(() => null);
+        if (!edited || !edited.ok) {
+          await telegramRequest("sendMessage", {
+            chat_id: chatId,
+            text: buildFreePointsText(user),
+            disable_web_page_preview: true,
+            reply_markup: buildFreePointsKeyboard(user)
+          }).catch(() => {});
+        }
+        return res.sendStatus(200);
+      }
+
       if (data === "daily_gift") {
         const today = getDailyDateKey();
         if (user.dailyGiftDate === today) {
@@ -873,16 +934,23 @@ app.post("/webhook", async (req, res) => {
         user.dailyGiftDate = today;
         user.dailyGiftClaimedAt = Date.now();
         saveDb();
+        await telegramRequest("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "🎉 تم إضافة +3 نقاط إلى رصيدك!",
+          show_alert: false
+        }).catch(() => {});
         await telegramRequest("editMessageText", {
           chat_id: chatId,
           message_id: messageId,
-          text: buildMainMenuText(user),
-          reply_markup: buildMainMenuKeyboard(user)
+          text: buildFreePointsText(user),
+          disable_web_page_preview: true,
+          reply_markup: buildFreePointsKeyboard(user)
         }).catch(async () => {
           await telegramRequest("sendMessage", {
             chat_id: chatId,
-            text: buildMainMenuText(user),
-            reply_markup: buildMainMenuKeyboard(user)
+            text: buildFreePointsText(user),
+            disable_web_page_preview: true,
+            reply_markup: buildFreePointsKeyboard(user)
           }).catch(() => {});
         });
         return res.sendStatus(200);
