@@ -2464,7 +2464,7 @@
           saveCompBoardCache();
           if (hubModalEl.classList.contains('active')) renderCompTab();
         } else if (msg.type === 'seek' && msg.id) {
-          remoteOnlineBettors[msg.id] = { id: msg.id, name: msg.name, photoUrl: msg.photoUrl || '', emoji: msg.emoji, stake: msg.stake, wins: msg.wins || 0, points: msg.points || 12, isReal: true, ts: Date.now() };
+          remoteOnlineBettors[msg.id] = { id: msg.id, name: msg.name, photoUrl: msg.photoUrl || '', emoji: msg.emoji, stake: msg.stake, wins: msg.wins || 0, points: msg.points || 12, roomCode: msg.roomCode || '', isReal: true, ts: Date.now() };
           if (msg.name) {
             compBoardPlayers[msg.id] = {
               id: msg.id, name: msg.name, photoUrl: msg.photoUrl || '',
@@ -2605,7 +2605,27 @@
             if (online.state !== 'searching') return;
             enterOnlineRoom(challengeRoomCode, 'host', () => {
               setNetStatus(`بحث عن خصم حقيقي (رهان ${stake})...`, 'waiting');
-              online.lobbyTimer = null;
+              const publishSeek = () => {
+                if (online.state !== 'searching' || !online.client || !online.connected) {
+                  if (online.lobbyTimer) { clearInterval(online.lobbyTimer); online.lobbyTimer = null; }
+                  return;
+                }
+                online.client.publish(`${TOPIC_PREFIX}/lobby`, JSON.stringify({
+                  type: 'seek',
+                  id: online.peerId,
+                  name: saveData.name,
+                  photoUrl: saveData.photoUrl || '',
+                  emoji: saveData.emoji || '🔥',
+                  stake,
+                  wins: saveData.wins || 0,
+                  points: saveData.points || 0,
+                  roomCode: challengeRoomCode,
+                  sender: online.peerId
+                }));
+              };
+              publishSeek();
+              if (online.lobbyTimer) clearInterval(online.lobbyTimer);
+              online.lobbyTimer = setInterval(publishSeek, 2500);
             });
           });
         });
@@ -2648,13 +2668,34 @@
           return;
         }
         selectedOnlineStake = b.stake;
-        const rc = (online.peerId.slice(1,4) + b.id.slice(1,4)).toUpperCase();
         cleanupOnline(true);
-        ensureMqttConnected(() => {
-          online.state = 'playing'; currentStake = b.stake;
-          enterOnlineRoom(rc, 'host', () => online.client.publish(`${TOPIC_PREFIX}/direct/${b.id}`, JSON.stringify({ type: 'match_found', roomCode: rc, stake: b.stake, hostProfile: getMyOnlineProfile(), sender: online.peerId })));
-          triggerToast(`تم إرسال التحدي إلى ${b.name}...`, '#38bdf8', '#bae6fd', 1500);
-        });
+        currentStake = b.stake;
+        if (b.roomCode) {
+          document.getElementById('search-stake-lbl').textContent = `💰 الرهان: ${b.stake} نقطة`;
+          document.getElementById('search-modal').classList.add('active');
+          ensureMqttConnected(() => {
+            online.state = 'searching';
+            enterOnlineRoom(b.roomCode, 'guest', () => {
+              setNetStatus(`جاري الدخول مباشرة إلى ${b.name}...`, 'waiting');
+              const sr = () => {
+                if (!online.matchStarted && online.state === 'searching') {
+                  sendOnline({ type: 'guest_ready', stake: b.stake, profile: getMyOnlineProfile() });
+                } else if (online.handshakeTimer) {
+                  clearInterval(online.handshakeTimer); online.handshakeTimer = null;
+                }
+              };
+              sr();
+              online.handshakeTimer = setInterval(sr, 700);
+            });
+          });
+        } else {
+          const rc = (online.peerId.slice(1,4) + b.id.slice(1,4)).toUpperCase();
+          ensureMqttConnected(() => {
+            online.state = 'playing';
+            enterOnlineRoom(rc, 'host', () => online.client.publish(`${TOPIC_PREFIX}/direct/${b.id}`, JSON.stringify({ type: 'match_found', roomCode: rc, stake: b.stake, hostProfile: getMyOnlineProfile(), sender: online.peerId })));
+            triggerToast(`تم إرسال التحدي إلى ${b.name}...`, '#38bdf8', '#bae6fd', 1500);
+          });
+        }
       }));
     }
 
@@ -2708,13 +2749,74 @@
       } catch (_) { return false; }
     }
 
+    function getMergedPublicLeaderboard() {
+      const byKey = new Map();
+      const myTgId = String(getTelegramUserId() || '');
+      const myNameKey = String(saveData.name || '').trim().toLowerCase();
+
+      const addPlayer = (p, sourcePriority = 1) => {
+        if (!p || !p.name) return;
+        const idStr = String(p.id || p.userId || '').trim();
+        const nameKey = String(p.name).trim().toLowerCase();
+        const key = idStr || nameKey;
+        if (!key) return;
+        const prev = byKey.get(key);
+        const entry = {
+          id: idStr || (prev ? prev.id : ''),
+          name: p.name || (prev ? prev.name : 'لاعب'),
+          photoUrl: p.photoUrl || (prev ? prev.photoUrl : ''),
+          emoji: p.emoji || (prev ? prev.emoji : (p.name ? String(p.name).charAt(0) : '⚽')),
+          points: Number(p.points) || 0,
+          wins: Number(p.wins) || 0,
+          losses: Number(p.losses) || 0,
+          played: Number(p.played) || ((Number(p.wins) || 0) + (Number(p.losses) || 0)),
+          isMe: Boolean((myTgId && idStr === myTgId) || (myNameKey && nameKey === myNameKey && !idStr)),
+          _prio: sourcePriority
+        };
+        if (!prev) {
+          byKey.set(key, entry);
+        } else {
+          byKey.set(key, {
+            ...prev,
+            ...entry,
+            photoUrl: entry.photoUrl || prev.photoUrl,
+            points: entry._prio >= prev._prio ? Math.max(entry.points, prev.points) : prev.points,
+            wins: Math.max(entry.wins, prev.wins),
+            losses: Math.max(entry.losses, prev.losses),
+            played: Math.max(entry.played, prev.played),
+            isMe: entry.isMe || prev.isMe,
+            _prio: Math.max(entry._prio, prev._prio)
+          });
+        }
+      };
+
+      // 1) بيانات اللوبي المباشرة عبر MQTT (تحديث فوري بين جميع المتواجدين)
+      Object.values(compBoardPlayers || {}).forEach(p => addPlayer(p, 1));
+      // 2) ليدربورد السيرفر العام
+      (serverLeaderboard || []).forEach(p => addPlayer(p, 2));
+      // 3) ليدربورد البطولة الأسبوعية الرسمي
+      (weeklyLeaderboard || []).forEach(p => addPlayer(p, 3));
+      // 4) اللاعب الحالي لضمان ظهوره فوراً بعد أي تحديث
+      addPlayer({
+        id: myTgId || online.peerId,
+        name: saveData.name,
+        photoUrl: saveData.photoUrl || '',
+        emoji: saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '🔥'),
+        points: saveData.points || 0,
+        wins: saveData.wins || 0,
+        losses: saveData.losses || 0,
+        played: saveData.played || ((saveData.wins || 0) + (saveData.losses || 0))
+      }, 3);
+
+      return Array.from(byKey.values())
+        .sort((a, b) => (b.points - a.points) || (b.wins - a.wins))
+        .slice(0, 14)
+        .map(p => ({ ...p, lv: 1 + (Number(p.wins) || 0) }));
+    }
+
     function renderCompTab() {
       updateCompCountdown();
-      const all = weeklyLeaderboard.slice(0, 14).map((p, i) => ({
-        ...p,
-        lv: 1 + (Number(p.wins) || 0),
-        isMe: String(p.id) === String(getTelegramUserId() || '')
-      }));
+      const all = getMergedPublicLeaderboard();
       const container = document.getElementById('comp-list');
       if (!container) return;
       if (!all.length) {
@@ -2733,7 +2835,7 @@
             <div class="lb-pts">${(Number(p.points) || 0).toLocaleString()} 🪙</div>
             <div class="lb-mid">
               <div class="lb-name">${escapeHtml(p.name)} <span class="lb-lv">Lv.${p.lv || 1}</span></div>
-              <div class="lb-meta"><span>${rate}</span><span>🏆 ${p.wins || 0}</span></div>
+              <div class="lb-meta"><span>${rate}</span><span>🏆 ${p.wins || 0} فوز</span><span>🎮 ${played} لعب</span></div>
             </div>
             <div class="lb-avatar">${p.photoUrl ? `<img src="${p.photoUrl}" data-fallback="${escapeHtml(p.emoji || (p.name ? String(p.name).charAt(0) : '⚽'))}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;" onerror="this.parentNode.textContent=this.dataset.fallback||'⚽';">` : (p.emoji || (p.name ? p.name.charAt(0) : '⚽'))}</div>
             <div class="lb-rank">${rankBadge}</div>
@@ -2778,6 +2880,7 @@
       hubModalEl.classList.add('active');
       if (tabId === 'tab-comp') {
         fetchWeeklyCompetition(true);
+        fetchLeaderboardFromServer(true);
       }
       if (typeof ensureMqttConnected === 'function') {
         ensureMqttConnected(() => { publishCompPresence(); });
@@ -2858,7 +2961,7 @@
       startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
     });
     document.getElementById('btn-sound').addEventListener('click', e => { e.currentTarget.textContent = SFX.toggle() ? '🔊' : '🔇'; });
-    document.getElementById('btn-refresh-bettors').addEventListener('click', () => { renderBettorsTab(); triggerToast('تم تحديث قائمة المراهنين', '#38bdf8', '#bae6fd', 900); });
+    document.getElementById('btn-refresh-bettors').addEventListener('click', () => { ensureMqttConnected(() => { publishCompPresence(); }); renderBettorsTab(); triggerToast('تم تحديث قائمة المراهنين', '#38bdf8', '#bae6fd', 900); });
 
 
     document.getElementById('btn-reset').addEventListener('click', () => { cleanupOnline(); openHub('tab-bet'); });
@@ -3068,10 +3171,15 @@
         window.__kfTurnCountedThisTick = true;
         const slowTeam = turn;
         missedTurnsByTeam[slowTeam] = (missedTurnsByTeam[slowTeam] || 0) + 1;
-        if (missedTurnsByTeam[slowTeam] >= 3) {
+        const cnt = missedTurnsByTeam[slowTeam];
+        if (cnt >= 3) {
           missedTurnsByTeam.red = 0;
           missedTurnsByTeam.green = 0;
           handleMissedTurnForfeit(slowTeam);
+        } else if (slowTeam === myTeam()) {
+          triggerToast(`⚠️ لم تسدد! المحاولة ${cnt} من 3 — بعد 3 محاولات يخسر حسابك`, '#facc15', '#fef08a', 1700);
+        } else {
+          triggerToast(`⏳ خصمك لم يسدد (${cnt}/3)`, '#38bdf8', '#bae6fd', 1400);
         }
         setTimeout(() => { window.__kfTurnCountedThisTick = false; }, 1400);
       }
