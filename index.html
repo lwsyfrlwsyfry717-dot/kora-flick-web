@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>كورة فليك _ Kora Flick</title>
+  <title>كورة فليك _ Kora Flick v8</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
@@ -28,8 +28,36 @@
     .emoji-btn { width: 24px; height: 24px; border-radius: 50%; background: rgba(22,31,48,.85); border: 1px solid rgba(255,255,255,.12); font-size: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
     #canvas-container { position: relative; width: 100%; max-width: 100%; flex: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
     canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-    #goal-toast { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%) scale(.68); background: radial-gradient(circle at 50% 35%, rgba(49,46,129,.94), rgba(15,23,42,.96)); border: 2px solid #facc15; color: #fef08a; padding: 12px 32px; border-radius: 999px; font-size: 30px; font-weight: 900; letter-spacing: 1px; text-shadow: 0 0 18px rgba(250,204,21,.75), 0 2px 6px rgba(0,0,0,.85); pointer-events: none; opacity: 0; transition: opacity .22s ease, transform .28s cubic-bezier(.2,1.45,.4,1); z-index: 15; white-space: nowrap; box-shadow: 0 0 38px rgba(250,204,21,.45), 0 0 18px rgba(139,92,246,.55), 0 14px 32px rgba(0,0,0,.88); backdrop-filter: blur(6px); }
+    #goal-toast {
+      position: absolute; top: 46%; left: 50%; transform: translate(-50%,-50%) scale(.65);
+      background: linear-gradient(135deg, rgba(16, 232, 104, 0.22), rgba(250, 204, 21, 0.24), rgba(15, 23, 42, 0.94));
+      border: 2px solid rgba(250, 204, 21, 0.92); color: #fef08a;
+      padding: 12px 36px; border-radius: 999px; font-size: 34px; font-weight: 900; letter-spacing: 1px;
+      text-shadow: 0 0 22px rgba(250,204,21,.85), 0 3px 8px rgba(0,0,0,.9);
+      pointer-events: none; opacity: 0;
+      transition: opacity .2s ease, transform .3s cubic-bezier(.18,1.5,.38,1);
+      z-index: 15; white-space: nowrap;
+      box-shadow: 0 0 42px rgba(250,204,21,.5), 0 0 24px rgba(16,232,104,.32), 0 14px 32px rgba(0,0,0,.88);
+    }
     #goal-toast.show { opacity: 1; transform: translate(-50%,-50%) scale(1.12); }
+    #goal-toast.goal-celebrate { animation: goalPop 0.95s ease-out; }
+    @keyframes goalPop {
+      0% { transform: translate(-50%,-50%) scale(.55) rotate(-3deg); opacity: 0; }
+      25% { transform: translate(-50%,-50%) scale(1.18) rotate(2deg); opacity: 1; }
+      55% { transform: translate(-50%,-50%) scale(1.06) rotate(-1deg); opacity: 1; }
+      100% { transform: translate(-50%,-50%) scale(1.10) rotate(0deg); opacity: 1; }
+    }
+    #train-banner {
+      position: fixed; top: 8px; left: 50%; transform: translate(-50%, -48px);
+      z-index: 100005; display: inline-flex; align-items: center; gap: 7px;
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.92));
+      border: 1px solid rgba(250, 204, 21, 0.55); color: #fef08a;
+      padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 900;
+      box-shadow: 0 10px 24px rgba(0,0,0,.55), 0 0 14px rgba(250,204,21,.22);
+      pointer-events: none; opacity: 0;
+      transition: transform .3s cubic-bezier(.2,1.35,.4,1), opacity .25s ease;
+    }
+    #train-banner.show { opacity: 1; transform: translate(-50%, 0); }
     #emoji-toast { position: absolute; top: 12%; left: 50%; transform: translate(-50%,0) scale(.6); background: rgba(15,23,42,.94); border: 1px solid rgba(255,255,255,.22); padding: 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 800; opacity: 0; pointer-events: none; transition: all .22s ease; z-index: 16; }
     #emoji-toast.show { opacity: 1; transform: translate(-50%,6px) scale(1); }
     .overlay-modal { position: fixed; inset: 0; background: rgba(5,8,14,.88); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 30; padding: 10px; touch-action: pan-y; pointer-events: auto; }
@@ -39,7 +67,25 @@
     .modal-box { width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; background: linear-gradient(180deg, #161f30, #0b101a); border: 1.5px solid rgba(250,204,21,.45); border-radius: 20px; padding: 14px 12px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,.9); }
     .modal-title { font-size: 20px; font-weight: 900; margin-bottom: 6px; }
     .modal-desc { font-size: 13px; color: #cbd5e1; margin-bottom: 12px; line-height: 1.55; }
-    .modal-final-score { font-size: 30px; font-weight: 900; color: #facc15; background: rgba(255,255,255,.05); border-radius: 14px; padding: 9px; margin-bottom: 12px; letter-spacing: 2px; direction: ltr; }
+    #end-modal .modal-box {
+      background:
+        radial-gradient(ellipse at 50% -18%, rgba(250, 204, 21, 0.24), transparent 58%),
+        radial-gradient(circle at 85% 95%, rgba(16, 232, 104, 0.14), transparent 45%),
+        linear-gradient(165deg, #17233d 0%, #0d1526 56%, #070c16 100%);
+      border: 1.5px solid rgba(250, 204, 21, 0.55);
+      box-shadow: 0 26px 64px rgba(0, 0, 0, 0.9), 0 0 34px rgba(250, 204, 21, 0.16);
+      padding: 20px 16px 16px;
+      border-radius: 22px;
+    }
+    #end-modal .modal-title { font-size: 24px; letter-spacing: 0.3px; text-shadow: 0 0 18px rgba(250, 204, 21, 0.38); }
+    .modal-final-score {
+      font-size: 36px; font-weight: 900; color: #facc15;
+      background: linear-gradient(180deg, rgba(250,204,21,0.12), rgba(15,23,42,0.86));
+      border: 1px solid rgba(250,204,21,0.34);
+      border-radius: 16px; padding: 11px 14px; margin: 8px 0 14px;
+      letter-spacing: 3px; direction: ltr;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 8px 20px rgba(0,0,0,0.35);
+    }
     .btn-primary { width: 100%; border: none; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 900; background: linear-gradient(90deg, #10e868, #facc15); color: #090d16; cursor: pointer; }
     .btn-secondary { width: 100%; border: 1px solid rgba(255,255,255,.16); border-radius: 12px; padding: 9px 10px; font-size: 12px; font-weight: 800; background: rgba(30,41,59,.85); color: #e2e8f0; cursor: pointer; }
     .btn-blue { width: 100%; border: none; border-radius: 12px; padding: 10px 12px; font-size: 13px; font-weight: 900; background: linear-gradient(90deg, #2563eb, #38bdf8); color: #fff; cursor: pointer; }
@@ -65,13 +111,50 @@
     .card { background: rgba(15,23,42,.74); border: 1px solid rgba(255,255,255,.1); border-radius: 14px; padding: 11px; margin-bottom: 10px; }
     .card-title { font-size: 13px; font-weight: 900; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
     .card-sub { font-size: 11px; color: #94a3b8; margin-bottom: 9px; line-height: 1.5; }
-    .bets-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 7px; }
-    .bet-btn { background: linear-gradient(145deg, rgba(22,32,52,.95), rgba(11,17,28,.98)); border: 1px solid rgba(250,204,21,.28); border-radius: 12px; padding: 9px 8px; text-align: right; cursor: pointer; display: flex; flex-direction: column; gap: 3px; transition: transform .1s; }
-    .bet-btn:active { transform: scale(.97); }
-    .bet-btn.disabled { opacity: .45; cursor: not-allowed; }
-    .bet-btn .b-amt { font-size: 14px; font-weight: 900; color: #facc15; }
-    .bet-btn .b-win { font-size: 11px; font-weight: 800; color: #4ade80; }
-    .bet-btn .b-fee { font-size: 10px; color: #94a3b8; }
+    #quick-bets-modal .modal-box {
+      background:
+        radial-gradient(ellipse at 50% -15%, rgba(250, 204, 21, 0.2), transparent 58%),
+        linear-gradient(165deg, #16223b 0%, #0d1526 55%, #070c16 100%);
+      border: 1.5px solid rgba(250, 204, 21, 0.45);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88), 0 0 28px rgba(250, 204, 21, 0.12);
+    }
+    .bets-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 9px; }
+    .bet-btn {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(155deg, rgba(28, 41, 68, 0.96), rgba(11, 17, 30, 0.98));
+      border: 1px solid rgba(250, 204, 21, 0.34);
+      border-radius: 15px;
+      padding: 12px 11px;
+      text-align: right;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      transition: transform .14s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+    .bet-btn::before {
+      content: "⚽";
+      position: absolute;
+      left: -6px;
+      bottom: -8px;
+      font-size: 38px;
+      opacity: 0.07;
+      pointer-events: none;
+    }
+    .bet-btn:hover {
+      border-color: rgba(250, 204, 21, 0.72);
+      box-shadow: 0 10px 24px rgba(250, 204, 21, 0.16);
+      transform: translateY(-1px);
+    }
+    .bet-btn:active { transform: scale(.96); }
+    .bet-btn.disabled { opacity: .42; cursor: not-allowed; border-color: rgba(148, 163, 184, 0.22); }
+    .bet-btn .b-amt { font-size: 15px; font-weight: 900; color: #facc15; display: flex; align-items: center; justify-content: space-between; }
+    .bet-btn .b-win { font-size: 11.5px; font-weight: 800; color: #4ade80; }
+    .bet-btn .b-fee { font-size: 10px; color: #cbd5e1; opacity: 0.88; }
+    .bet-tier-tag { font-size: 9px; font-weight: 900; padding: 2px 7px; border-radius: 999px; background: rgba(250, 204, 21, 0.14); color: #fef08a; border: 1px solid rgba(250, 204, 21, 0.3); }
+    .bet-tier-tag.vip { background: rgba(56, 189, 248, 0.16); color: #bae6fd; border-color: rgba(56, 189, 248, 0.38); }
     .list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(9,14,24,.82); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: 8px 10px; margin-bottom: 7px; }
     .list-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .list-info { display: flex; flex-direction: column; min-width: 0; }
@@ -115,8 +198,71 @@
     .lb-meta { font-size: 10px; color: #cbd5e1; display: flex; gap: 8px; justify-content: flex-start; margin-top: 2px; }
     .lb-avatar { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 900; border: 2px solid rgba(56,189,248,.65); background: rgba(15,23,42,.95); flex-shrink: 0; }
     .lb-rank { width: 22px; text-align: center; font-size: 13px; font-weight: 900; color: #e2e8f0; flex-shrink: 0; }
-    .search-spinner { width: 58px; height: 58px; border-radius: 50%; border: 4px solid rgba(255,255,255,.12); border-top-color: #10e868; margin: 8px auto 14px; animation: spinRing 0.9s linear infinite; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+    .search-radar-wrap {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      margin: 6px auto 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .search-radar-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(16, 232, 104, 0.45);
+      animation: radarPulse 2.1s ease-out infinite;
+    }
+    .search-radar-ring.r2 { animation-delay: 1.05s; border-color: rgba(250, 204, 21, 0.42); }
+    @keyframes radarPulse {
+      0% { transform: scale(0.55); opacity: 0.95; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+    .search-spinner {
+      position: relative;
+      z-index: 2;
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      border: 3.5px solid rgba(255,255,255,.14);
+      border-top-color: #10e868;
+      border-right-color: #facc15;
+      animation: spinRing 1.05s linear infinite;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      background: radial-gradient(circle, rgba(22, 33, 56, 0.95), rgba(8, 13, 25, 0.98));
+      box-shadow: 0 0 24px rgba(16, 232, 104, 0.25);
+    }
+    .search-spinner > span { animation: counterSpin 1.05s linear infinite reverse; display: inline-block; }
     @keyframes spinRing { to { transform: rotate(360deg); } }
+    @keyframes counterSpin { to { transform: rotate(360deg); } }
+    .search-meta-card {
+      background: rgba(9, 15, 28, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .search-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+    }
+    .search-progress-fill {
+      height: 100%;
+      width: 12%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10e868, #facc15, #38bdf8);
+      transition: width 0.6s ease;
+    }
     .stat-grid-3 { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin: 10px 0 14px; }
     .stat-box { background: rgba(9,14,24,.9); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 10px 6px; }
     .stat-box b { display: block; font-size: 18px; font-weight: 900; }
@@ -169,12 +315,14 @@
     }
 
 
-    /* === Enhanced Kora Flick Royal Navy & Gold Style === */
+    /* === Enhanced Kora Flick Stadium Midnight & Gold Style === */
     #app {
       background:
-        radial-gradient(ellipse at 50% -18%, rgba(250, 204, 21, 0.24), transparent 58%),
-        radial-gradient(circle at 85% 92%, rgba(56, 189, 248, 0.12), transparent 45%),
-        linear-gradient(160deg, #131d33 0%, #0b1222 52%, #060a13 100%);
+        radial-gradient(ellipse at 50% -12%, rgba(250, 204, 21, 0.20), transparent 52%),
+        radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.14), transparent 40%),
+        radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.12), transparent 44%),
+        radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.35), rgba(3, 6, 12, 0.96) 82%),
+        linear-gradient(165deg, #0c1729 0%, #07101e 48%, #04070f 100%);
     }
     #top-hud {
       padding: 6px 8px 4px;
@@ -347,11 +495,12 @@
 
     <div id="canvas-container">
       <canvas id="gameCanvas"></canvas>
-      <div id="goal-toast">هدف ⚽</div>
+      <div id="goal-toast">⚽ هدف! ✨</div>
       <div id="emoji-toast">🔥</div>
     </div>
   </div>
 
+  <div id="train-banner"><span>⚽</span><span>تدرب مع نفسك</span></div>
   <div id="kf-net-toast" class="kf-net-toast offline" role="status" aria-live="polite"><span class="kf-net-x">✕</span><span id="kf-net-toast-text">انقطع الاتصال بالانترنت</span></div>
   <div id="kf-forfeit-modal" class="kf-forfeit-modal">
     <div class="kf-forfeit-card" role="dialog" aria-modal="true">
@@ -551,13 +700,20 @@
   </div>
 
   <div id="search-modal" class="overlay-modal">
-    <div class="modal-box" style="max-width:360px;padding:20px 16px;">
-      <div class="search-spinner">🔍</div>
-      <div class="modal-title" style="font-size:18px;">جاري البحث عن خصم حقيقي...</div>
-      <div class="modal-desc" id="search-stake-lbl" style="color:#facc15;font-weight:800;margin-bottom:6px;">💰 الرهان: 6 نقطة</div>
-      <div class="modal-desc" id="search-sub-lbl" style="font-size:11px;color:#94a3b8;margin-bottom:6px;">🕒 البحث عن شخص يستمر ٢٠ ثانية إلى دقيقة • بانتظار انضمام لاعب حقيقي</div>
-      <div class="modal-desc" id="search-elapsed-lbl" style="font-size:11px;color:#38bdf8;font-weight:800;margin-bottom:14px;">⏱️ الوقت المنقضي: 0 ثانية (النافذة: 20 - 60 ثانية)</div>
-      <button class="btn-secondary" id="btn-cancel-search">إلغاء البحث</button>
+    <div class="modal-box" style="max-width:370px;padding:22px 16px;background:radial-gradient(circle at 50% 0%, rgba(16,232,104,0.14), rgba(11,16,26,0.98) 62%);border:1.5px solid rgba(250,204,21,0.45);box-shadow:0 24px 55px rgba(0,0,0,0.9);">
+      <div class="search-radar-wrap">
+        <div class="search-radar-ring"></div>
+        <div class="search-radar-ring r2"></div>
+        <div class="search-spinner"><span>⚽</span></div>
+      </div>
+      <div class="modal-title" style="font-size:18px;color:#f8fafc;">جاري البحث عن خصم حقيقي...</div>
+      <div id="search-stake-lbl" style="display:inline-block;margin:4px auto 10px;padding:4px 14px;border-radius:999px;background:rgba(250,204,21,0.14);border:1px solid rgba(250,204,21,0.38);color:#facc15;font-size:12px;font-weight:900;">💰 الرهان: 6 نقطة</div>
+      <div class="search-meta-card">
+        <div id="search-sub-lbl" style="font-size:11px;color:#cbd5e1;font-weight:700;">🕒 تم نشر التحدي • بانتظار قبول لاعب حقيقي (20 - 60 ثانية)</div>
+        <div id="search-elapsed-lbl" style="font-size:11px;color:#38bdf8;font-weight:800;">⏱️ الوقت المنقضي: 0 ثانية</div>
+        <div class="search-progress-track"><div class="search-progress-fill" id="search-progress-fill"></div></div>
+      </div>
+      <button class="btn-secondary" id="btn-cancel-search" style="border-color:rgba(248,113,113,0.35);color:#fecaca;">إلغاء البحث</button>
     </div>
   </div>
 
@@ -610,8 +766,11 @@
 
   <div id="quick-bets-modal" class="overlay-modal">
     <div class="modal-box" style="max-width:400px;">
-      <div class="hub-header">
-        <span style="font-size:15px;font-weight:900;">⚡ لعب سريع • اختر قيمة الرهان</span>
+      <div class="hub-header" style="border-bottom:1px solid rgba(250,204,21,0.16);padding-bottom:9px;margin-bottom:10px;">
+        <div style="display:flex;flex-direction:column;text-align:right;">
+          <span style="font-size:15px;font-weight:900;color:#f8fafc;">⚡ قائمة الرهان</span>
+          <span style="font-size:10px;color:#94a3b8;">اختر قيمة الرهان للمنافسة المباشرة</span>
+        </div>
         <button class="icon-circle" id="btn-close-quick-bets" style="width:28px;height:28px;">✕</button>
       </div>
       <div class="card-sub" style="text-align:right;display:flex;align-items:center;justify-content:space-between;">
@@ -886,18 +1045,18 @@
         'rgba(74, 222, 128, 0.76)',
         'rgba(248, 250, 252, 0.72)'
       ];
-      // فقعات احتفال واضحة ومشرقة تحيط بكلمة هدف ⚽
-      for (let i = 0; i < 28; i++) {
-        const ang = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.35;
-        const spd = 0.9 + Math.random() * 3.1;
+      // فقعات احتفال خفيفة وأنيقة تحيط بكلمة هدف
+      for (let i = 0; i < 18; i++) {
+        const ang = (Math.PI * 2 * i) / 18 + (Math.random() - 0.5) * 0.35;
+        const spd = 0.9 + Math.random() * 2.6;
         particles.push({
           x: cx + (Math.random() - 0.5) * 52,
           y: cy + (Math.random() - 0.5) * 26,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd - 0.55,
-          r: 3.8 + Math.random() * 6.5,
+          r: 3.5 + Math.random() * 5.8,
           life: 1.0,
-          decay: 0.38 + Math.random() * 0.28,
+          decay: 0.42 + Math.random() * 0.28,
           col: festivePalette[i % festivePalette.length],
           kind: 'goal'
         });
@@ -924,19 +1083,17 @@
         const p = particles[i];
         const ix = toViewX(p.x), iy = toViewY(p.y);
         const a = Math.max(0, p.life);
-        ctx.globalAlpha = p.kind === 'wall' ? a * 0.45 : a * 0.92;
+        ctx.globalAlpha = p.kind === 'wall' ? a * 0.45 : a * 0.88;
         ctx.beginPath();
         ctx.arc(ix, iy, p.r * (0.65 + 0.55 * (1 - a)), 0, Math.PI * 2);
         if (p.kind === 'wall') {
           ctx.strokeStyle = p.col;
           ctx.lineWidth = 1.2;
-          ctx.shadowColor = p.col;
-          ctx.shadowBlur = 6;
+          ctx.shadowBlur = 0;
           ctx.stroke();
         } else {
           ctx.fillStyle = p.col;
-          ctx.shadowColor = 'rgba(139, 92, 246, 0.5)';
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = 0;
           ctx.fill();
           ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
           ctx.lineWidth = 0.7;
@@ -1208,7 +1365,7 @@
 
     function triggerToast(msg, borderCol = '#facc15', textCol = '#facc15', ms = 1250) {
       clearTimeout(toastTimeout); goalToastEl.textContent = msg; goalToastEl.style.borderColor = borderCol; goalToastEl.style.color = textCol;
-      goalToastEl.classList.add('show'); toastTimeout = setTimeout(() => goalToastEl.classList.remove('show'), ms);
+      goalToastEl.classList.toggle('goal-celebrate', msg === 'هدف!'); goalToastEl.classList.add('show'); toastTimeout = setTimeout(() => { goalToastEl.classList.remove('show'); goalToastEl.classList.remove('goal-celebrate'); }, ms);
     }
     function showEmojiToast(txt) {
       clearTimeout(emojiTimeout); emojiToastEl.textContent = txt; emojiToastEl.classList.add('show');
@@ -1373,7 +1530,13 @@
       hubModalEl.classList.remove('active'); document.getElementById('search-modal').classList.remove('active');
       redGoals = 0; greenGoals = 0; turn = 'red'; goalResetStyle = 0;
       updateHudProfiles(); rebuildAllCaches(); setupRound(false);
-      triggerToast(isTrainingMode ? 'بدأ التدريب الفردي!' : `بدأت المواجهة! رهان ${stake} 🪙`, '#1e6bff', '#7dd3fc', 1100);
+      const trainBannerEl = document.getElementById('train-banner');
+      if (isTrainingMode) {
+        if (trainBannerEl) { trainBannerEl.classList.add('show'); setTimeout(() => trainBannerEl.classList.remove('show'), 2800); }
+      } else {
+        if (trainBannerEl) trainBannerEl.classList.remove('show');
+        triggerToast(`بدأت المواجهة! رهان ${stake} 🪙`, '#1e6bff', '#7dd3fc', 1100);
+      }
     }
 
     function startSpectateMatch(m) {
@@ -1628,24 +1791,24 @@
         if (matchMode === 'online' && online.role === 'host') sendOnline({ type: 'goal', teamScored, redGoals, greenGoals, nextTurn });
         if (redGoals >= WIN_GOALS) {
           if (isTrainingMode) {
-            triggerToast('هدف ⚽', '#facc15', '#fef08a', 1450);
+            triggerToast('هدف!', '#facc15', '#fef08a', 1450);
             showEndScreen(true); return;
           }
-          const w = !isFlippedView(); triggerToast('هدف ⚽', '#facc15', '#fef08a', 1450);
+          const w = !isFlippedView(); triggerToast('هدف!', '#facc15', '#fef08a', 1450);
           showEndScreen(w); return;
         }
         SFX.goal(!isFlippedView()); turn = nextTurn; phase = 'goal_pause'; pauseEnd = performance.now() + 1050;
-        triggerToast('هدف ⚽', '#facc15', '#fef08a', 1250);
+        triggerToast('هدف!', '#facc15', '#fef08a', 1250);
       } else {
         greenGoals++; syncHud();
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
         if (matchMode === 'online' && online.role === 'host') sendOnline({ type: 'goal', teamScored, redGoals, greenGoals, nextTurn });
         if (greenGoals >= WIN_GOALS) {
-          const w = isFlippedView(); triggerToast('هدف ⚽', '#facc15', '#fef08a', 1450);
+          const w = isFlippedView(); triggerToast('هدف!', '#facc15', '#fef08a', 1450);
           showEndScreen(w); return;
         }
         SFX.goal(isFlippedView()); turn = nextTurn; phase = 'goal_pause'; pauseEnd = performance.now() + 1050;
-        triggerToast('هدف ⚽', '#facc15', '#fef08a', 1250);
+        triggerToast('هدف!', '#facc15', '#fef08a', 1250);
       }
     }
 
@@ -1814,7 +1977,7 @@
         if (matchMode === 'online' && online.role === 'guest') {
           // الضيف يعرض الهدف فوراً لتفادي التأخير، والـ Host يرسل النتيجة الرسمية
           if ((inT && ball.y < goalLineTopY + ball.r * 0.5) || (inB && ball.y > goalLineBotY - ball.r * 0.5)) {
-            triggerToast('هدف ⚽', '#facc15', '#fef08a', 1100);
+            triggerToast('هدف!', '#facc15', '#fef08a', 1100);
             phase = 'goal_pause';
             pauseEnd = performance.now() + 2600;
           }
@@ -1969,7 +2132,7 @@
         ctx.globalAlpha = ballFade;
         if (goalLock && ballFade < 1) {
           const scale = 0.72 + 0.28 * ballFade;
-          ctx.translate(ix, iy); ctx.scale(scale, scale); ctx.filter = `brightness(${Math.max(0.12, ballFade)})`;
+          ctx.translate(ix, iy); ctx.scale(scale, scale);
           ctx.drawImage(sprites.ball, -d.r - SPRITE_PAD, -d.r - SPRITE_PAD, sz, sz);
         } else {
           ctx.drawImage(sprites.ball, ix - d.r - SPRITE_PAD, iy - d.r - SPRITE_PAD, sz, sz);
@@ -2146,6 +2309,8 @@
       searchElapsedTimer = setInterval(() => {
         if (online.state !== 'searching') { stopSearchWindow(); return; }
         const sec = Math.floor((Date.now() - searchStartedAt) / 1000);
+        const progEl = document.getElementById('search-progress-fill');
+        if (progEl) progEl.style.width = `${Math.min(100, Math.max(8, (sec / 60) * 100))}%`;
         if (elapsedEl) {
           if (sec < 20) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • جاري مسح الغرف (20 - 60 ثانية)`;
           else if (sec <= 60) elapsedEl.textContent = `⏱️ الوقت المنقضي: ${sec} ثانية • نافذة البحث النشطة (20 - 60 ثانية)`;
@@ -2389,11 +2554,12 @@
         const can = saveData.points >= stake;
         const prize = betPrize(stake);
         const fee = stake * 2 - prize;
+        const isVip = stake >= 40;
         return `
           <button class="bet-btn ${can ? '' : 'disabled'}" data-stake="${stake}">
-            <span class="b-amt">رهان ${stake} نقطة</span>
-            <span class="b-win">الفوز: ${prize} نقطة</span>
-            <span class="b-fee">الخصم: ${fee} • اضغط للمواجهة ◀</span>
+            <span class="b-amt"><span>رهان ${stake} 🪙</span><span class="bet-tier-tag ${isVip ? 'vip' : ''}">${isVip ? 'VIP' : 'عادي'}</span></span>
+            <span class="b-win">الجائزة: ${prize} 🪙</span>
+            <span class="b-fee">الرسوم: ${fee} • دخول المواجهة ◀</span>
           </button>
         `;
       }).join('');
@@ -2410,28 +2576,35 @@
         const qbm = document.getElementById('quick-bets-modal');
         if (qbm) qbm.classList.remove('active');
         document.getElementById('search-stake-lbl').textContent = `💰 الرهان: ${stake} نقطة`;
+        const progEl = document.getElementById('search-progress-fill');
+        if (progEl) progEl.style.width = '8%';
         document.getElementById('search-modal').classList.add('active');
         cleanupOnline(true);
         const challengeRoomCode = (online.peerId.slice(1, 4) + Math.random().toString(36).slice(2, 5)).toUpperCase();
         online.roomCode = challengeRoomCode;
         currentStake = stake;
+        online.state = 'searching';
+        startSearchWindow(stake, challengeRoomCode, 'host');
         notifyGroupChallenge(stake, challengeRoomCode).then(result => {
+          if (online.state !== 'searching') return;
           if (!result || !result.ok) {
-            document.getElementById('search-modal').classList.remove('active');
-            if (qbm) qbm.classList.add('active');
+            if (result && result.error === 'INSUFFICIENT_POINTS') {
+              cleanupOnline(true);
+              document.getElementById('search-modal').classList.remove('active');
+              if (qbm) qbm.classList.add('active');
+              fetchUserPointsFromServer();
+              triggerToast('❌ رصيدك لا يكفي لهذا الرهان', '#ff2233', '#fca5a5', 2200);
+              return;
+            }
+            const subEl = document.getElementById('search-sub-lbl');
+            if (subEl) subEl.textContent = '⚠️ تعذر إرسال إشعار الجروب مؤقتاً — جاري البحث عبر الشبكة المباشرة...';
+          } else {
             fetchUserPointsFromServer();
-            const msg = result && result.error === 'INSUFFICIENT_POINTS' ? '❌ رصيدك لا يكفي لهذا الرهان' : 'تعذر نشر التحدي. تحقق من اتصالك ورصيدك.';
-            triggerToast(msg, '#ff2233', '#fca5a5', 2200);
-            cleanupOnline(true);
-            return;
           }
-          fetchUserPointsFromServer();
           ensureMqttConnected(() => {
-            online.state = 'searching';
+            if (online.state !== 'searching') return;
             enterOnlineRoom(challengeRoomCode, 'host', () => {
-              startSearchWindow(stake, challengeRoomCode, 'host');
               setNetStatus(`بحث عن خصم حقيقي (رهان ${stake})...`, 'waiting');
-              // Wait for the player who accepted this exact group challenge through the bot.
               online.lobbyTimer = null;
             });
           });
@@ -2545,7 +2718,10 @@
       const container = document.getElementById('comp-list');
       if (!container) return;
       if (!all.length) {
-        container.innerHTML = '<div class="empty-state" style="padding:18px;text-align:center;color:#aebbd0;">🏁 لم يسجل أحد نقاطاً في هذه الجولة بعد. كن أول المتصدرين!</div>';
+        const msg = competitionFetching
+          ? '⏳ جاري تحميل قائمة المتصدرين... (الإنترنت ضعيف؟ نعيد المحاولة تلقائياً)'
+          : '🏁 لم يسجل أحد نقاطاً في هذه الجولة بعد. كن أول المتصدرين!';
+        container.innerHTML = `<div class="empty-state" style="padding:18px;text-align:center;color:#aebbd0;">${msg}</div>`;
         return;
       }
       container.innerHTML = all.map((p, i) => {
@@ -2977,6 +3153,19 @@
         fetchUserPointsFromServer();
       }
     }, 15000);
+
+
+    // === حماية زر الرجوع في الجوال (History API) حتى لا يخرج من المتصفح ===
+    try {
+      if (window.history && window.history.pushState) {
+        window.history.pushState({ kf: 1 }, '', window.location.href);
+        window.addEventListener('popstate', () => {
+          window.history.pushState({ kf: 1 }, '', window.location.href);
+          const backBtn = document.getElementById('screen-back');
+          if (backBtn) backBtn.click();
+        });
+      }
+    } catch (_) {}
 
     requestAnimationFrame(frame);
   </script>
