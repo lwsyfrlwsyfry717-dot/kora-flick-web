@@ -159,7 +159,7 @@ function cleanupChallenges() {
   let changed = false;
   for (const [code, data] of challenges.entries()) {
     if (now - data.updatedAt > CHALLENGE_TTL_MS) {
-      if (data.status === "open" && data.creatorId && db.users[String(data.creatorId)]) {
+      if (data.status === "open" && data.stakeDeducted && data.creatorId && db.users[String(data.creatorId)]) {
         const owner = db.users[String(data.creatorId)];
         owner.points = Math.max(0, Number(owner.points) || 0) + Math.max(0, Number(data.stake) || 0);
         data.status = "expired_refunded";
@@ -630,28 +630,37 @@ app.post("/webhook", async (req, res) => {
             });
             return res.sendStatus(200);
           }
-          // Reserve the acceptor's stake exactly once before changing the challenge state.
-          user.points = balance - stake;
+          // Do NOT deduct points on accept; points are only deducted if a player leaves/loses after accept.
           ch.status = "accepted";
           ch.acceptedBy = sanitizeName([from.first_name, from.last_name].filter(Boolean).join(" ") || user.name);
           ch.acceptedById = Number(from.id);
+          ch.stakeDeducted = false;
           ch.updatedAt = Date.now();
-          const gameUrl = `https://t.me/${BOT_USERNAME}?startapp=join_${roomCode}_${stake}`;
-          const groupText = sanitizeUtf8([`⚔️ تم قبول التحدي من ${ch.acceptedBy}!`, "", `👤 صاحب التحدي: ${ch.playerName}`, `💰 مبلغ الرهان: ${stake} نقطة`, `🏆 الجائزة: ${Math.floor(stake * 1.8)} نقطة`, "", "🔴 المباراة جاهزة الآن!"] .join("\n"));
-          const groupMarkup = { inline_keyboard: [[buildGameLaunchButton("👁️ مشاهدة المباراة", `join_${roomCode}_${stake}`)]] };
-          if (ch.messageId) {
-            const edited = await telegramRequest("editMessageText", { chat_id: CHAT_ID, message_id: ch.messageId, text: groupText, disable_web_page_preview: true, reply_markup: groupMarkup }).catch(() => null);
-            if (!edited || !edited.ok) {
-              const sent = await telegramRequest("sendMessage", { chat_id: CHAT_ID, text: groupText, disable_web_page_preview: true, reply_markup: groupMarkup }).catch(() => null);
-              if (sent && sent.ok && sent.result) ch.messageId = sent.result.message_id;
-            }
-          }
           saveDb();
-          await telegramRequest("sendMessage", {
+          const safeCreatorName = sanitizeUtf8(ch.playerName || "لاعب");
+          const safeAcceptorName = sanitizeUtf8(ch.acceptedBy || "لاعب");
+          const groupText = sanitizeUtf8([
+            `⚔️ ${safeAcceptorName} قبل تحدي ${safeCreatorName}!`,
+            "",
+            "🔴 المباراة جارية الآن...",
+            `💰 مبلغ الرهان: ${stake} نقطة`
+          ].join("\n"));
+          const groupMarkup = {
+            inline_keyboard: [
+              [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
+              [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
+            ]
+          };
+          // Reply immediately to the acceptor, and update the group message in parallel for instant acceptance.
+          const replyPromise = telegramRequest("sendMessage", {
             chat_id: chatId,
-            text: `✅ تم قبول التحدي بنجاح!\n💰 تم خصم ${stake} نقطة.\n🪙 رصيدك المتبقي: ${user.points} نقطة\n\nاستعد للمباراة ⚽`,
+            text: `✅ تم قبول التحدي بنجاح!\n🪙 رصيدك الحالي: ${user.points} نقطة (لن تُخصم النقاط إلا عند الخسارة أو الخروج بعد قبول الخصم)\n\nاستعد للمباراة ⚽`,
             reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
-          });
+          }).catch(() => null);
+          const groupUpdatePromise = replaceGroupChallengeMessage(ch, groupText, groupMarkup)
+            .then(() => { saveDb(); })
+            .catch(() => null);
+          await Promise.all([replyPromise, groupUpdatePromise]);
           return res.sendStatus(200);
         }
 
@@ -1063,11 +1072,11 @@ app.post("/api/challenge", async (req, res) => {
     }
 
     const messageId = j.result && j.result.message_id ? j.result.message_id : null;
-    db.users[String(userId)].points = Math.max(0, (Number(db.users[String(userId)].points) || 0) - stake);
     challenges.set(roomCode, {
       playerName: safePlayerName,
       creatorId: userId,
       stake,
+      stakeDeducted: false,
       messageId,
       status: "open",
       acceptedBy: null,
@@ -1099,7 +1108,9 @@ app.post("/api/challenge/cancel", (req, res) => {
     if (ch.status !== "open") return res.status(409).json({ ok: false, error: "CHALLENGE_NOT_OPEN" });
     const owner = db.users[String(authUser.id)];
     if (!owner) return res.status(404).json({ ok: false, error: "PLAYER_ACCOUNT_MISSING" });
-    owner.points = Math.max(0, Number(owner.points) || 0) + Number(ch.stake || 0);
+    if (ch.stakeDeducted) {
+      owner.points = Math.max(0, Number(owner.points) || 0) + Number(ch.stake || 0);
+    }
     ch.status = "cancelled_refunded";
     ch.updatedAt = Date.now();
     saveDb();
@@ -1111,6 +1122,24 @@ app.post("/api/challenge/cancel", (req, res) => {
     return res.status(500).json({ ok: false, error: e.message || "CANCEL_ERROR" });
   }
 });
+
+async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
+  if (!BOT_TOKEN || !ch) return null;
+  if (ch.messageId) {
+    await telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: ch.messageId }).catch(() => null);
+  }
+  const sent = await telegramRequest("sendMessage", {
+    chat_id: CHAT_ID,
+    text,
+    disable_web_page_preview: true,
+    reply_markup: replyMarkup
+  }).catch(() => null);
+  if (sent && sent.ok && sent.result && sent.result.message_id) {
+    ch.messageId = sent.result.message_id;
+    return sent.result.message_id;
+  }
+  return null;
+}
 
 async function awaitCancelMessage(messageId) {
   if (!BOT_TOKEN) return;
@@ -1150,10 +1179,10 @@ app.post("/api/challenge/accept", async (req, res) => {
     if ((Number(db.users[String(acceptorId)].points) || 0) < Number(ch.stake)) {
       return res.status(409).json({ ok: false, error: "INSUFFICIENT_POINTS" });
     }
-    db.users[String(acceptorId)].points = Math.max(0, (Number(db.users[String(acceptorId)].points) || 0) - Number(ch.stake));
     ch.status = "accepted";
     ch.acceptedBy = acceptorName;
     ch.acceptedById = acceptorId;
+    ch.stakeDeducted = false;
     ch.updatedAt = Date.now();
 
     const watchUrl = `https://t.me/${BOT_USERNAME}?startapp=watch_${roomCode}_${ch.stake}`;
@@ -1174,37 +1203,7 @@ app.post("/api/challenge/accept", async (req, res) => {
     };
 
     if (BOT_TOKEN) {
-      let editedOk = false;
-      if (ch.messageId) {
-        const edited = await telegramRequest("editMessageText", {
-          chat_id: CHAT_ID,
-          message_id: ch.messageId,
-          text: updatedText,
-          disable_web_page_preview: true,
-          reply_markup: acceptMarkup
-        }).catch((err) => ({ ok: false, description: err?.message || "EDIT_FAILED" }));
-
-        if (edited && edited.ok) {
-          editedOk = true;
-        } else {
-          console.error("Accept edit failed:", edited);
-        }
-      }
-
-      if (!editedOk) {
-        const sent = await telegramRequest("sendMessage", {
-          chat_id: CHAT_ID,
-          text: updatedText,
-          disable_web_page_preview: true,
-          reply_markup: acceptMarkup
-        }).catch((err) => ({ ok: false, description: err?.message || "SEND_FAILED" }));
-
-        if (sent && sent.ok && sent.result && sent.result.message_id) {
-          ch.messageId = sent.result.message_id;
-        } else {
-          console.error("Accept fallback send failed:", sent);
-        }
-      }
+      await replaceGroupChallengeMessage(ch, updatedText, acceptMarkup);
     }
     saveDb();
 
@@ -1256,9 +1255,12 @@ app.post("/api/challenge/finish", async (req, res) => {
     ch.prize = computedPrize;
     ch.settledAt = Date.now();
     ch.updatedAt = Date.now();
+    if (!ch.stakeDeducted) {
+      loser.points = Math.max(0, (Number(loser.points) || 0) - stake);
+      ch.stakeDeducted = true;
+    }
     winner.points = Math.max(0, Number(winner.points) || 0) + computedPrize;
     addWeeklyPoints(winnerId, computedPrize);
-    loser.points = Math.max(0, Number(loser.points) || 0);
     winner.wins = (Number(winner.wins) || 0) + 1;
     loser.losses = (Number(loser.losses) || 0) + 1;
     winner.played = (Number(winner.played) || 0) + 1;
@@ -1269,13 +1271,8 @@ app.post("/api/challenge/finish", async (req, res) => {
     const loserName = sanitizeName(loser.name || body.loserName || "خصم");
     const finalText = sanitizeUtf8([`🏆 ${winnerName} فاز على ${loserName}!`, "", `💰 الجائزة: ${computedPrize} نقطة`, "", "يمكنك أنت أيضاً اللعب والفوز 🔥"].join("\n"));
     const replyMarkup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
-    let sentOk = false;
-    if (BOT_TOKEN && ch.messageId) {
-      const edited = await telegramRequest("editMessageText", { chat_id: CHAT_ID, message_id: ch.messageId, text: finalText, disable_web_page_preview: true, reply_markup: replyMarkup }).catch(() => null);
-      sentOk = Boolean(edited && edited.ok);
-    }
-    if (BOT_TOKEN && !sentOk) {
-      await telegramRequest("sendMessage", { chat_id: CHAT_ID, text: finalText, disable_web_page_preview: true, reply_markup: replyMarkup }).catch(() => null);
+    if (BOT_TOKEN) {
+      await replaceGroupChallengeMessage(ch, finalText, replyMarkup);
     }
     return res.json({ ok: true, status: "finished", prize: computedPrize, winnerId, loserId, winnerPoints: winner.points, loserPoints: loser.points });
   } catch (e) {
