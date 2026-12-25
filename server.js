@@ -5,6 +5,7 @@ const crypto = require("crypto");
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
+app.use(express.urlencoded({ extended: false, limit: "8kb" }));
 
 const RAW_BOT_TOKEN = String(process.env.BOT_TOKEN || "").trim();
 const BOT_TOKEN = RAW_BOT_TOKEN || undefined;
@@ -40,9 +41,7 @@ let db = {
   groupBoard: { chatId: null, messageId: null },
   challenges: {},
   weeklyCompetition: null,
-  balanceResetVersion: null,
-  verificationCodes: {},
-  botVerificationCodes: {}
+  balanceResetVersion: null
 };
 
 
@@ -90,16 +89,6 @@ function loadDb() {
         db.weeklyCompetition = raw.weeklyCompetition && typeof raw.weeklyCompetition === "object"
           ? raw.weeklyCompetition
           : null;
-        db.verificationCodes = raw.verificationCodes && typeof raw.verificationCodes === "object"
-          ? raw.verificationCodes
-          : {};
-        db.botVerificationCodes = raw.botVerificationCodes && typeof raw.botVerificationCodes === "object"
-          ? raw.botVerificationCodes
-          : {};
-        // Existing accounts remain active; only accounts created after this release require verification.
-        for (const u of Object.values(db.users)) {
-          if (u && typeof u === "object" && typeof u.botVerified !== "boolean") u.botVerified = true;
-        }
         for (const [cCode, cData] of Object.entries(db.challenges)) {
           if (cData && typeof cData === "object") challenges.set(cCode, cData);
         }
@@ -139,6 +128,41 @@ app.use((req, res, next) => {
   next();
 });
 
+// Temporary, password-protected export of the legacy local database.
+// Set BACKUP_EXPORT_KEY in Render before using this endpoint, then remove it and
+// redeploy immediately after downloading the backup.
+app.get("/__backup/export", (req, res) => {
+  if (!process.env.BACKUP_EXPORT_KEY) return res.sendStatus(404);
+  res.setHeader("Cache-Control", "no-store");
+  res.type("html").send(`<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تصدير نسخة احتياطية</title><body style="font-family: sans-serif;max-width:520px;margin:40px auto;padding:20px"><h2>تصدير نسخة احتياطية من بيانات كورة فليك</h2><p>أدخل مفتاح التصدير الذي أضفته في Render. لا تشاركه مع أحد.</p><form method="post" action="/__backup/export"><input name="backupKey" type="password" required autocomplete="off" style="width:100%;padding:12px;box-sizing:border-box;margin:12px 0"><button style="padding:12px 20px">تنزيل النسخة الاحتياطية</button></form></body></html>`);
+});
+
+app.post("/__backup/export", (req, res) => {
+  const configured = String(process.env.BACKUP_EXPORT_KEY || "");
+  const supplied = String(req.body?.backupKey || "");
+  if (!configured || !supplied) return res.sendStatus(404);
+  const a = Buffer.from(configured, "utf8");
+  const b = Buffer.from(supplied, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(403).send("مفتاح التصدير غير صحيح.");
+  }
+  if (!fs.existsSync(DB_PATH)) {
+    return res.status(404).send("لم يتم العثور على db.json في مساحة الخدمة الحالية.");
+  }
+  try {
+    const raw = fs.readFileSync(DB_PATH);
+    JSON.parse(raw.toString("utf8")); // refuse to export a corrupt/incomplete JSON file
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="kora-flick-db-backup.json"');
+    return res.status(200).send(raw);
+  } catch (e) {
+    console.error("Legacy DB export failed:", e.message);
+    return res.status(500).send("تعذر تجهيز النسخة الاحتياطية.");
+  }
+});
+
 app.get("/", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api" }));
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", timestamp: Date.now() }));
 
@@ -171,10 +195,6 @@ function cleanupChallenges() {
   let changed = false;
   for (const [code, data] of challenges.entries()) {
     if (now - data.updatedAt > CHALLENGE_TTL_MS) {
-      if (data.status !== "finished" && data.messageId && BOT_TOKEN) {
-        telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: data.messageId })
-          .catch((err) => console.error("Expired challenge message delete failed:", err.message));
-      }
       if (data.status === "open" && data.stakeDeducted && data.creatorId && db.users[String(data.creatorId)]) {
         const owner = db.users[String(data.creatorId)];
         owner.points = Math.max(0, Number(owner.points) || 0) + Math.max(0, Number(data.stake) || 0);
@@ -190,36 +210,24 @@ function cleanupChallenges() {
   }
 }
 
-// فحص دوري يحذف رسائل التحديات المنتهية حتى لو لم تصل طلبات API جديدة.
-setInterval(cleanupChallenges, 30 * 1000);
-
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const WEEKLY_PRIZES = [300, 150, 50];
 function ensureWeeklyCompetition() {
   const now = Date.now();
   let w = db.weeklyCompetition;
   if (!w || !Number(w.startAt) || !Number(w.endAt)) {
-    // Anchor rounds to Monday 00:00 UTC so a Render restart/deploy cannot
-    // reset the countdown to a fresh seven days.
-    const WEEK_ANCHOR_UTC = Date.UTC(2024, 0, 1); // Monday
-    const elapsedWeeks = Math.max(0, Math.floor((now - WEEK_ANCHOR_UTC) / WEEK_MS));
-    const startAt = WEEK_ANCHOR_UTC + elapsedWeeks * WEEK_MS;
-    w = db.weeklyCompetition = { round: elapsedWeeks + 1, startAt, endAt: startAt + WEEK_MS, scores: {}, lastSettlement: null };
+    w = db.weeklyCompetition = { round: 1, startAt: now, endAt: now + WEEK_MS, scores: {}, lastSettlement: null };
     saveDb();
   }
   let settled = false;
   while (now >= Number(w.endAt)) {
     const finishedRound = Number(w.round) || 1;
     const ranked = Object.entries(w.scores || {})
-      .map(([rawId, pts]) => {
-        const id = String(Number(rawId));
-        const user = db.users[id] || {};
-        return { id, score: Number(pts) || 0, wins: Number(user.wins) || 0 };
-      })
-      .filter(row => Number.isSafeInteger(Number(row.id)) && Number(row.id) > 0 && row.score > 0)
-      .sort((a, b) => (b.score - a.score) || (b.wins - a.wins) || (Number(a.id) - Number(b.id)));
+      .map(([id, pts]) => [String(id), Number(pts) || 0])
+      .filter(([, pts]) => pts > 0)
+      .sort((a, b) => b[1] - a[1]);
     const winners = [];
-    ranked.slice(0, 3).forEach(({ id, score }, i) => {
+    ranked.slice(0, 3).forEach(([id, score], i) => {
       const prize = Number(WEEKLY_PRIZES[i]) || 0;
       const user = db.users[id];
       if (user && prize > 0) {
@@ -249,47 +257,18 @@ function ensureWeeklyCompetition() {
   if (settled) console.log("Weekly competition settled:", JSON.stringify(w.lastSettlement));
   return w;
 }
-const WEEKLY_PARTICIPANT_LIMIT = 100;
 function addWeeklyPoints(userId, amount) {
   const w = ensureWeeklyCompetition();
-  const numericId = Number(userId);
-  const key = Number.isSafeInteger(numericId) && numericId > 0 ? String(numericId) : "";
-  const pointsToAdd = Math.max(0, Number(amount) || 0);
-  if (!key || pointsToAdd <= 0) return false;
-  const participant = db.users[key];
-  if (!participant) return false;
-
-  // لا نسمح بتجاوز 100 حساب في الجولة، مع السماح للمشاركين الحاليين بزيادة نقاطهم.
-  if (!Object.prototype.hasOwnProperty.call(w.scores || {}, key) && Object.keys(w.scores || {}).length >= WEEKLY_PARTICIPANT_LIMIT) {
-    return false;
-  }
-  w.scores[key] = Math.max(0, Number(w.scores[key]) || 0) + pointsToAdd;
+  const key = String(userId);
+  w.scores[key] = Math.max(0, Number(w.scores[key])||0) + Math.max(0, Number(amount)||0);
   saveDb();
-  return true;
 }
 function getWeeklyLeaderboard() {
   const w = ensureWeeklyCompetition();
-  const unique = new Map();
-  for (const [rawId, rawPoints] of Object.entries(w.scores || {})) {
-    const id = Number(rawId);
-    const points = Math.max(0, Number(rawPoints) || 0);
-    if (!Number.isSafeInteger(id) || id <= 0 || points <= 0) continue;
-    const key = String(id);
-    const u = db.users[key] || {};
-    const entry = {
-      userId: id,
-      name: u.name || "لاعب",
-      points,
-      wins: Number(u.wins) || 0,
-      losses: Number(u.losses) || 0,
-      played: Number(u.played) || 0
-    };
-    const previous = unique.get(key);
-    if (!previous || entry.points > previous.points) unique.set(key, entry);
-  }
-  return Array.from(unique.values())
-    .sort((a, b) => (b.points - a.points) || (b.wins - a.wins) || (a.userId - b.userId))
-    .slice(0, 14);
+  return Object.entries(w.scores || {}).map(([id, points]) => {
+    const u = db.users[String(id)] || {};
+    return { userId: Number(id), name: u.name || "لاعب", points: Number(points)||0, wins: Number(u.wins)||0, losses: Number(u.losses)||0, played: Number(u.played)||0 };
+  }).sort((a,b) => b.points-a.points).slice(0,14);
 }
 
 function ensureUser(tgUser) {
@@ -301,8 +280,6 @@ function ensureUser(tgUser) {
       name: sanitizeName(tgUser.first_name || tgUser.username || "لاعب"),
       username: tgUser.username || "",
       points: STARTING_POINTS,
-      welcomeBonusClaimed: true,
-      botVerified: false,
       createdAt: Date.now()
     };
     saveDb();
@@ -328,82 +305,6 @@ async function telegramRequest(method, payload) {
   } finally {
     clearTimeout(timeoutId);
   }
-}
-
-function makeBotVerificationHash(userId, code) {
-  return crypto.createHash("sha256").update(`${userId}:${code}:${BOT_TOKEN}`).digest("hex");
-}
-
-async function sendBotVerificationCode(user, chatId) {
-  const id = String(user.id);
-  const now = Date.now();
-  const old = db.botVerificationCodes[id];
-  if (old && Number(old.resendAt) > now) {
-    const wait = Math.ceil((Number(old.resendAt) - now) / 1000);
-    await telegramRequest("sendMessage", {
-      chat_id: chatId,
-      text: `🔐 حسابك يحتاج إلى تفعيل لمرة واحدة.
-لقد أرسلنا لك رمز تحقق بالفعل. انتظر ${wait} ثانية قبل طلب رمز جديد، ثم أرسل الرمز هنا.`
-    }).catch(() => {});
-    return;
-  }
-  const code = String(crypto.randomInt(100000, 1000000));
-  db.botVerificationCodes[id] = {
-    hash: makeBotVerificationHash(id, code),
-    expiresAt: now + 10 * 60 * 1000,
-    resendAt: now + 60 * 1000,
-    attempts: 0
-  };
-  saveDb();
-  const sent = await telegramRequest("sendMessage", {
-    chat_id: chatId,
-    text: `👋 أهلاً بك في بوت كورة فليك!
-
-🔐 لتفعيل حسابك لأول مرة، أرسل رمز التحقق التالي في هذه المحادثة:
-
-<code>${code}</code>
-
-⏳ صلاحية الرمز 10 دقائق.
-🛡️ لا تشارك الرمز مع أي شخص. لن نطلبه منك مرة أخرى بعد نجاح التفعيل.`,
-    parse_mode: "HTML"
-  }).catch(() => null);
-  if (!sent || !sent.ok) {
-    delete db.botVerificationCodes[id];
-    saveDb();
-    console.error("Bot verification code delivery failed:", sent && sent.description ? sent.description : "unknown error");
-    await telegramRequest("sendMessage", {
-      chat_id: chatId,
-      text: "⚠️ تعذر إرسال رمز التحقق حالياً. تأكد أنك بدأت محادثة خاصة مع البوت ثم أرسل /start من جديد بعد قليل."
-    }).catch(() => {});
-  }
-}
-
-async function completeBotVerification(user, chatId) {
-  user.botVerified = true;
-  user.botVerifiedAt = Date.now();
-  delete db.botVerificationCodes[String(user.id)];
-
-  // Award a referral bonus only after the invited account has completed verification.
-  const referrerId = String(user.referredBy || "");
-  const referrer = referrerId ? db.users[referrerId] : null;
-  if (referrer && Number(referrerId) !== Number(user.id)) {
-    referrer.referrals = Array.isArray(referrer.referrals) ? referrer.referrals : [];
-    if (!referrer.referrals.includes(String(user.id))) {
-      referrer.referrals.push(String(user.id));
-      referrer.points = Math.max(0, Number(referrer.points) || 0) + 20;
-      referrer.referralPoints = Math.max(0, Number(referrer.referralPoints) || 0) + 20;
-      await telegramRequest("sendMessage", {
-        chat_id: Number(referrerId),
-        text: `🎉 انضم صديق جديد عبر رابط دعوتك وأكمل التحقق!\n💰 تمت إضافة 20 نقطة إلى رصيدك.\n🪙 رصيدك الآن: ${referrer.points} نقطة`
-      }).catch(() => {});
-    }
-  }
-  saveDb();
-  await telegramRequest("sendMessage", {
-    chat_id: chatId,
-    text: "✅ تم التحقق من حسابك وتفعيله بنجاح! لن تحتاج إلى هذا الرمز مرة أخرى.\n\nأهلاً بك في كورة فليك ⚽",
-    reply_markup: buildMainMenuKeyboard(user)
-  }).catch(() => {});
 }
 
 const SKIP_GROUP_CHECK = String(process.env.SKIP_GROUP_CHECK || "true").toLowerCase() !== "false";
@@ -496,7 +397,7 @@ async function syncGroupBoard(targetChatId) {
   const text = buildGroupBoardText();
   const markup = {
     inline_keyboard: [
-      [buildGroupGameLaunchButton("🎮 دخول البوت واللعبة", "play")],
+      [buildGameLaunchButton("🎮 دخول البوت واللعبة", "play")],
       [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
     ]
   };
@@ -547,15 +448,6 @@ function buildGameLaunchButton(text, startParam) {
     ? `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(cleanParam)}`
     : WEBAPP_URL;
   return { text, url: tgUrl };
-}
-
-
-function buildGroupGameLaunchButton(text, startParam) {
-  const cleanParam = String(startParam || "play").trim();
-  return {
-    text,
-    url: `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(cleanParam || "play")}`
-  };
 }
 
 function getReferralLink(userId) {
@@ -708,6 +600,16 @@ app.post("/webhook", async (req, res) => {
         const referrer = referrerId ? db.users[referrerId] : null;
         if (isNewReferralUser && referrer && Number(referrerId) !== Number(from.id) && !referralUser.referredBy) {
           referralUser.referredBy = referrerId;
+          referrer.referrals = Array.isArray(referrer.referrals) ? referrer.referrals : [];
+          if (!referrer.referrals.includes(String(from.id))) {
+            referrer.referrals.push(String(from.id));
+            referrer.points = Math.max(0, Number(referrer.points) || 0) + 20;
+            referrer.referralPoints = Math.max(0, Number(referrer.referralPoints) || 0) + 20;
+            await telegramRequest("sendMessage", {
+              chat_id: Number(referrerId),
+              text: `🎉 انضم صديق جديد عبر رابط دعوتك!\n💰 تمت إضافة 20 نقطة إلى رصيدك.\n🪙 رصيدك الآن: ${referrer.points} نقطة`
+            }).catch(() => {});
+          }
           saveDb();
         }
       }
@@ -719,65 +621,9 @@ app.post("/webhook", async (req, res) => {
         return res.sendStatus(200);
       }
 
+      const isFirstStart = !db.users[String(from.id)];
       const user = ensureUser(from);
       const session = userSessions.get(from.id);
-      const isStartCommand = text === "/start" || text.startsWith("/start ") || text === "بدء الاستخدام" || text.toLowerCase() === "start";
-
-      // One-time bot-wide verification for newly registered users, independent of the weekly competition.
-      if (user.botVerified !== true) {
-        if (isStartCommand) {
-          const payload = text.includes(" ") ? text.split(" ").slice(1).join(" ").trim() : "";
-          if (payload.startsWith("ref_") && !user.referredBy) {
-            const referrerId = String(payload.slice(4)).replace(/[^0-9]/g, "").slice(0, 24);
-            if (referrerId && Number(referrerId) !== Number(from.id) && db.users[referrerId]) user.referredBy = referrerId;
-          }
-          userSessions.delete(from.id);
-          saveDb();
-          await sendBotVerificationCode(user, chatId);
-          return res.sendStatus(200);
-        }
-
-        const pending = db.botVerificationCodes[String(from.id)];
-        if (pending && Number(pending.blockedUntil) > Date.now()) {
-          const wait = Math.ceil((Number(pending.blockedUntil) - Date.now()) / 1000);
-          await telegramRequest("sendMessage", { chat_id: chatId, text: `🔒 تم إيقاف المحاولات مؤقتاً. حاول بعد ${wait} ثانية.` }).catch(() => {});
-          return res.sendStatus(200);
-        }
-        if (/^\d{6}$/.test(text)) {
-          if (!pending) {
-            await telegramRequest("sendMessage", { chat_id: chatId, text: "❌ لا يوجد رمز تحقق نشط. أرسل /start للحصول على رمز جديد." }).catch(() => {});
-            return res.sendStatus(200);
-          }
-          if (Number(pending.expiresAt) < Date.now()) {
-            delete db.botVerificationCodes[String(from.id)]; saveDb();
-            await telegramRequest("sendMessage", { chat_id: chatId, text: "⌛ انتهت صلاحية الرمز. أرسل /start للحصول على رمز جديد." }).catch(() => {});
-            return res.sendStatus(200);
-          }
-          if ((Number(pending.attempts) || 0) >= 5) {
-            pending.blockedUntil = Date.now() + 60 * 1000;
-            saveDb();
-            await telegramRequest("sendMessage", { chat_id: chatId, text: "🔒 تجاوزت عدد المحاولات المسموح. انتظر دقيقة ثم أرسل /start لطلب رمز جديد." }).catch(() => {});
-            return res.sendStatus(200);
-          }
-          const supplied = Buffer.from(makeBotVerificationHash(String(from.id), text), "hex");
-          const expected = Buffer.from(String(pending.hash || ""), "hex");
-          pending.attempts = (Number(pending.attempts) || 0) + 1;
-          if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
-            if (pending.attempts >= 5) pending.blockedUntil = Date.now() + 60 * 1000;
-            saveDb();
-            await telegramRequest("sendMessage", { chat_id: chatId, text: pending.attempts >= 5 ? "🔒 الرمز غير صحيح. تجاوزت المحاولات الخمس؛ انتظر دقيقة ثم أرسل /start لطلب رمز جديد." : `❌ الرمز غير صحيح. المحاولات المتبقية: ${Math.max(0, 5 - pending.attempts)}.` }).catch(() => {});
-            return res.sendStatus(200);
-          }
-          await completeBotVerification(user, chatId);
-          return res.sendStatus(200);
-        }
-
-        await telegramRequest("sendMessage", {
-          chat_id: chatId,
-          text: "🔐 قبل استخدام بوت كورة فليك، أكمل التحقق لمرة واحدة. أرسل /start ليصلك رمز من 6 أرقام، ثم أرسل الرمز هنا في نفس المحادثة."
-        }).catch(() => {});
-        return res.sendStatus(200);
-      }
 
       if (text === "/start" || text.startsWith("/start ") || text === "بدء الاستخدام" || text.toLowerCase() === "start") {
         userSessions.delete(from.id);
@@ -786,8 +632,15 @@ app.post("/webhook", async (req, res) => {
         if (startPayload.startsWith("ref_")) {
           const referrerId = String(startPayload.slice(4)).replace(/[^0-9]/g, "").slice(0, 24);
           const referrer = referrerId ? db.users[referrerId] : null;
-          if (referrer && Number(referrerId) !== Number(from.id) && !user.referredBy) {
+          if (isFirstStart && referrer && Number(referrerId) !== Number(from.id) && !user.referredBy) {
             user.referredBy = referrerId;
+            referrer.referrals = Array.isArray(referrer.referrals) ? referrer.referrals : [];
+            if (!referrer.referrals.includes(String(from.id))) {
+              referrer.referrals.push(String(from.id));
+              referrer.points = Math.max(0, Number(referrer.points) || 0) + 20;
+              referrer.referralPoints = Math.max(0, Number(referrer.referralPoints) || 0) + 20;
+              await telegramRequest("sendMessage", { chat_id: Number(referrerId), text: `🎉 انضم صديق جديد عبر رابط دعوتك!\n💰 تمت إضافة 20 نقطة إلى رصيدك.\n🪙 رصيدك الآن: ${referrer.points} نقطة` }).catch(() => {});
+            }
             saveDb();
           }
         }
@@ -825,12 +678,12 @@ app.post("/webhook", async (req, res) => {
           const groupText = sanitizeUtf8([
             `⚔️ ${safeAcceptorName} قبل تحدي ${safeCreatorName}!`,
             "",
-            "🟡 تم قبول التحدي، بانتظار اتصال اللاعبين وبدء المباراة...",
+            "🔴 المباراة جارية الآن...",
             `💰 مبلغ الرهان: ${stake} نقطة`
           ].join("\n"));
           const groupMarkup = {
             inline_keyboard: [
-              [buildGroupGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
+              [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
               [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
             ]
           };
@@ -1067,10 +920,6 @@ app.post("/webhook", async (req, res) => {
       }
 
       const user = ensureUser(from);
-      if (user.botVerified !== true) {
-        await sendBotVerificationCode(user, from.id);
-        return res.sendStatus(200);
-      }
 
       if (data === "check_sub" || data === "refresh_me" || data === "cancel_session" || data === "cancel_transfer") {
         userSessions.delete(from.id);
@@ -1209,7 +1058,7 @@ app.post("/api/challenge", async (req, res) => {
         return res.status(403).json({ ok: false, error: "SUBSCRIPTION_REQUIRED", groupUrl: GROUP_URL });
       }
       if (!db.users[String(userId)]) {
-        db.users[String(userId)] = { id: userId, name: playerName, username: authUser.username || "", points: STARTING_POINTS, welcomeBonusClaimed: true, botVerified: false, createdAt: Date.now() };
+        db.users[String(userId)] = { id: userId, name: playerName, username: authUser.username || "", points: STARTING_POINTS, createdAt: Date.now() };
         saveDb();
       } else {
         db.users[String(userId)].name = playerName;
@@ -1230,7 +1079,7 @@ app.post("/api/challenge", async (req, res) => {
 
     const prize = Math.floor(stake * 1.8);
     const roomDisplay = hideRoomCode ? maskRoomCode(roomCode) : roomCode;
-    const acceptBotUrl = `https://t.me/${BOT_USERNAME}?startapp=accept_${roomCode}`;
+    const acceptBotUrl = `https://t.me/${BOT_USERNAME}?start=accept_${roomCode}`;
 
     const safePlayerName = sanitizeUtf8(playerName || "لاعب");
     const text = sanitizeUtf8([
@@ -1302,9 +1151,9 @@ app.post("/api/challenge/cancel", (req, res) => {
     ch.updatedAt = Date.now();
     saveDb();
     if (ch.messageId) {
-      awaitCancelMessage(ch.messageId).catch((err) => console.error("Cancelled challenge message delete failed:", err.message));
+      awaitCancelMessage(ch.messageId).catch(() => {});
     }
-    return res.json({ ok: true, refunded: ch.stakeDeducted ? (Number(ch.stake) || 0) : 0, points: owner.points });
+    return res.json({ ok: true, refunded: Number(ch.stake) || 0, points: owner.points });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "CANCEL_ERROR" });
   }
@@ -1312,55 +1161,30 @@ app.post("/api/challenge/cancel", (req, res) => {
 
 async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
   if (!BOT_TOKEN || !ch) return null;
-
-  // Prefer editing the existing group post. This avoids deleting the challenge
-  // if Telegram rejects the replacement message or its inline keyboard.
   if (ch.messageId) {
-    const edited = await telegramRequest("editMessageText", {
-      chat_id: CHAT_ID,
-      message_id: ch.messageId,
-      text,
-      disable_web_page_preview: true,
-      reply_markup: replyMarkup
-    }).catch((err) => {
-      console.error("Challenge message edit failed:", err.message);
-      return null;
-    });
-    if (edited && edited.ok) return ch.messageId;
+    await telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: ch.messageId }).catch(() => null);
   }
-
-  // If editing is impossible (for example, the old message is not editable),
-  // send the replacement first, then remove the old post only after success.
-  const oldMessageId = ch.messageId;
   const sent = await telegramRequest("sendMessage", {
     chat_id: CHAT_ID,
     text,
     disable_web_page_preview: true,
     reply_markup: replyMarkup
-  }).catch((err) => {
-    console.error("Challenge replacement send failed:", err.message);
-    return null;
-  });
-
+  }).catch(() => null);
   if (sent && sent.ok && sent.result && sent.result.message_id) {
     ch.messageId = sent.result.message_id;
-    if (oldMessageId && oldMessageId !== ch.messageId) {
-      await telegramRequest("deleteMessage", {
-        chat_id: CHAT_ID,
-        message_id: oldMessageId
-      }).catch(() => null);
-    }
     return sent.result.message_id;
   }
-
-  console.error("Challenge message was not updated:", sent && sent.description);
   return null;
 }
 
 async function awaitCancelMessage(messageId) {
-  if (!BOT_TOKEN || !messageId) return;
-  // احذف رسالة التحدي بدلاً من استبدالها برسالة انتهاء المهلة.
-  return telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: messageId });
+  if (!BOT_TOKEN) return;
+  return telegramRequest("editMessageText", {
+    chat_id: CHAT_ID,
+    message_id: messageId,
+    text: "❌ انتهت مهلة التحدي أو ألغاه صاحبه. تمت إعادة الرهان إلى رصيد صاحبه.",
+    reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] }
+  });
 }
 
 app.post("/api/challenge/accept", async (req, res) => {
@@ -1386,7 +1210,7 @@ app.post("/api/challenge/accept", async (req, res) => {
       return res.status(400).json({ ok: false, error: "CANNOT_ACCEPT_OWN_CHALLENGE" });
     }
     if (!db.users[String(acceptorId)]) {
-      db.users[String(acceptorId)] = { id: acceptorId, name: acceptorName, username: "", points: STARTING_POINTS, welcomeBonusClaimed: true, botVerified: false, createdAt: Date.now() };
+      db.users[String(acceptorId)] = { id: acceptorId, name: acceptorName, username: "", points: STARTING_POINTS, createdAt: Date.now() };
     }
     if ((Number(db.users[String(acceptorId)].points) || 0) < Number(ch.stake)) {
       return res.status(409).json({ ok: false, error: "INSUFFICIENT_POINTS" });
@@ -1409,20 +1233,17 @@ app.post("/api/challenge/accept", async (req, res) => {
 
     const acceptMarkup = {
       inline_keyboard: [
-        [buildGroupGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
+        [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
         [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
       ]
     };
 
-    // Persist and answer the accepting player immediately. Telegram message editing
-    // is deliberately moved off the critical request path to avoid slow acceptance.
-    saveDb();
     if (BOT_TOKEN) {
-      replaceGroupChallengeMessage(ch, updatedText, acceptMarkup)
-        .catch(err => console.error("Accepted challenge group update failed:", err.message));
+      await replaceGroupChallengeMessage(ch, updatedText, acceptMarkup);
     }
+    saveDb();
 
-    return res.json({ ok: true, status: "accepted", acceptedBy: acceptorName, stake: Number(ch.stake) || 0, roomCode, watchUrl });
+    return res.json({ ok: true, status: "accepted", acceptedBy: acceptorName, watchUrl });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "ACCEPT_ERROR" });
   }
@@ -1485,7 +1306,7 @@ app.post("/api/challenge/finish", async (req, res) => {
     const winnerName = sanitizeName(winner.name || body.winnerName || "فائز");
     const loserName = sanitizeName(loser.name || body.loserName || "خصم");
     const finalText = sanitizeUtf8([`🏆 ${winnerName} فاز على ${loserName}!`, "", `💰 الجائزة: ${computedPrize} نقطة`, "", "يمكنك أنت أيضاً اللعب والفوز 🔥"].join("\n"));
-    const replyMarkup = { inline_keyboard: [[buildGroupGameLaunchButton("🎮 العب الآن", "play")]] };
+    const replyMarkup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
     if (BOT_TOKEN) {
       await replaceGroupChallengeMessage(ch, finalText, replyMarkup);
     }
@@ -1505,18 +1326,17 @@ app.post("/api/user/sync", (req, res) => {
     const key = String(id);
     const incomingName = sanitizeName([authUser.first_name, authUser.last_name].filter(Boolean).join(" ") || body.name || "لاعب");
     if (!db.users[key]) {
-      db.users[key] = { id, name: incomingName, username: String(authUser.username || ""), points: STARTING_POINTS, welcomeBonusClaimed: true, botVerified: false, createdAt: Date.now() };
+      db.users[key] = { id, name: incomingName, username: String(authUser.username || ""), points: STARTING_POINTS, welcomeBonusClaimed: true, createdAt: Date.now() };
     } else {
       db.users[key].name = incomingName;
       if (authUser.username) db.users[key].username = String(authUser.username);
-      // الحسابات القديمة التي أُنشئت عبر مسارات أخرى حصلت على نقاط البداية عند إنشائها؛
-      // لا نعيد ضبط رصيدها عند كل مزامنة.
       if (!db.users[key].welcomeBonusClaimed) {
+        db.users[key].points = STARTING_POINTS;
         db.users[key].welcomeBonusClaimed = true;
       }
     }
     saveDb();
-    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0,  } });
+    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0 } });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "SYNC_ERROR" });
   }
