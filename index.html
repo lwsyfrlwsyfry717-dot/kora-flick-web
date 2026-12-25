@@ -3064,7 +3064,7 @@
     });
 
     function handleTelegramStartParam() {
-      const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+      const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(window.location.search).get("startapp");
       if (!sp) return;
       const parts = String(sp).split("_");
       const action = parts[0];
@@ -3129,7 +3129,7 @@
     updateHudProfiles();
     setupRound(false);
     renderAllHub();
-    renderWeeklyVerification();
+    // Weekly verification UI was removed; bot-wide verification happens in the bot chat.
     syncUserPointsToServer();
     fetchUserPointsFromServer();
     fetchLeaderboardFromServer();
