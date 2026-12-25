@@ -6,7 +6,13 @@ const crypto = require("crypto");
 const app = express();
 app.use(express.json({ limit: "64kb" }));
 
-const BOT_TOKEN = process.env.BOT_TOKEN;
+const RAW_BOT_TOKEN = String(process.env.BOT_TOKEN || "").trim();
+const BOT_TOKEN = RAW_BOT_TOKEN || undefined;
+if (!BOT_TOKEN) {
+  console.warn("⚠️ BOT_TOKEN is missing in environment variables.");
+} else if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(BOT_TOKEN)) {
+  console.warn("⚠️ BOT_TOKEN format looks unusual. Verify it matches @BotFather without spaces or prefixes.");
+}
 const CHAT_ID = process.env.CHAT_ID || "@Kora_7_9";
 const BOT_USERNAME = process.env.BOT_USERNAME || "O_yi_op_bot";
 const GROUP_URL = process.env.GROUP_URL || "https://t.me/Kora_7_9";
@@ -1303,4 +1309,34 @@ setInterval(() => {
   try { ensureWeeklyCompetition(); } catch (e) { console.error("Weekly settlement error:", e.message); }
 }, 60 * 1000);
 
-app.listen(process.env.PORT || 3000, () => console.log("Server running"));
+async function ensureWebhookOnStartup() {
+  if (!BOT_TOKEN) return;
+  const baseUrl = String(process.env.WEBHOOK_URL || APP_URL || "").trim().replace(/\/$/, "");
+  if (!baseUrl) return;
+  const targetWebhookUrl = baseUrl.endsWith("/webhook") ? baseUrl : `${baseUrl}/webhook`;
+  try {
+    const me = await telegramRequest("getMe", {});
+    if (!me || !me.ok) {
+      console.error("getMe failed on startup:", me && me.description ? me.description : "UNKNOWN_ERROR");
+      return;
+    }
+    const info = await telegramRequest("getWebhookInfo", {});
+    const currentUrl = info && info.result ? info.result.url : "";
+    if (currentUrl !== targetWebhookUrl) {
+      const setRes = await telegramRequest("setWebhook", {
+        url: targetWebhookUrl,
+        drop_pending_updates: false
+      });
+      console.log("Webhook sync result:", JSON.stringify(setRes));
+    } else {
+      console.log("Webhook already active:", currentUrl);
+    }
+  } catch (e) {
+    console.error("Webhook sync error:", e.message);
+  }
+}
+
+app.listen(process.env.PORT || 3000, () => {
+  console.log("Server running");
+  ensureWebhookOnStartup().catch(() => {});
+});
