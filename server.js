@@ -1171,6 +1171,7 @@ app.post("/api/challenge", async (req, res) => {
       stake,
       stakeDeducted: false,
       messageId,
+      chatId: CHAT_ID,
       status: "open",
       acceptedBy: null,
       acceptedById: null,
@@ -1211,7 +1212,7 @@ app.post("/api/challenge/cancel", async (req, res) => {
     let deleteError = null;
     if (ch.messageId) {
       try {
-        const deleted = await awaitCancelMessage(ch.messageId);
+        const deleted = await awaitCancelMessage(ch.messageId, ch.chatId || CHAT_ID);
         messageDeleted = Boolean(deleted && deleted.ok);
         if (!messageDeleted) deleteError = deleted?.description || "TELEGRAM_DELETE_FAILED";
       } catch (error) {
@@ -1232,28 +1233,52 @@ app.post("/api/challenge/cancel", async (req, res) => {
 
 async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
   if (!BOT_TOKEN || !ch) return null;
+  const chatId = ch.chatId || CHAT_ID;
+
+  // First edit the existing group post. This keeps the challenge as one
+  // continuously updated message: request -> accepted/live -> final result.
   if (ch.messageId) {
-    await telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: ch.messageId }).catch(() => null);
+    const edited = await telegramRequest("editMessageText", {
+      chat_id: chatId,
+      message_id: ch.messageId,
+      text,
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup
+    }).catch(() => null);
+
+    if (edited && edited.ok) return ch.messageId;
+    if (edited && /message is not modified/i.test(String(edited.description || ""))) {
+      return ch.messageId;
+    }
+
+    // If Telegram no longer allows editing the original post, replace it safely.
+    await telegramRequest("deleteMessage", {
+      chat_id: chatId,
+      message_id: ch.messageId
+    }).catch(() => null);
   }
+
   const sent = await telegramRequest("sendMessage", {
-    chat_id: CHAT_ID,
+    chat_id: chatId,
     text,
     disable_web_page_preview: true,
     reply_markup: replyMarkup
   }).catch(() => null);
+
   if (sent && sent.ok && sent.result && sent.result.message_id) {
     ch.messageId = sent.result.message_id;
+    ch.chatId = chatId;
     return sent.result.message_id;
   }
   return null;
 }
 
-async function awaitCancelMessage(messageId) {
+async function awaitCancelMessage(messageId, chatId = CHAT_ID) {
   if (!BOT_TOKEN || !messageId) {
     return { ok: false, description: "NO_BOT_TOKEN_OR_MESSAGE_ID" };
   }
   return telegramRequest("deleteMessage", {
-    chat_id: CHAT_ID,
+    chat_id: chatId || CHAT_ID,
     message_id: messageId
   });
 }
@@ -1383,6 +1408,7 @@ app.post("/api/challenge/finish", async (req, res) => {
     const replyMarkup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
     if (BOT_TOKEN) {
       await replaceGroupChallengeMessage(ch, finalText, replyMarkup);
+      await saveDb();
     }
     return res.json({ ok: true, status: "finished", prize: computedPrize, winnerId, loserId, winnerPoints: winner.points, loserPoints: loser.points });
   } catch (e) {
