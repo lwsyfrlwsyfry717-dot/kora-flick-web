@@ -2353,7 +2353,7 @@
           if (!d || !d.ok) return;
           weeklyCompetitionData = { ...d, serverOffset: Number(d.serverNow) - Date.now() };
           weeklyLeaderboard = Array.isArray(d.leaderboard) ? d.leaderboard.map(p => ({
-            id: String(p.userId || ''), name: p.name || 'لاعب', photoUrl: '',
+            id: String(p.userId || ''), name: p.name || 'لاعب', photoUrl: typeof p.photoUrl === 'string' ? p.photoUrl : '',
             emoji: p.name ? String(p.name).charAt(0) : '⚽', points: Number(p.points) || 0,
             wins: Number(p.wins) || 0, losses: Number(p.losses) || 0,
             played: Number(p.played) || 0, isMe: false
