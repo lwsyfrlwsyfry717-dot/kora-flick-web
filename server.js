@@ -24,7 +24,7 @@ const ADMIN_USER_ID = process.env.ADMIN_USER_ID ? Number(process.env.ADMIN_USER_
 const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || "";
 const WEBAPP_URL = process.env.WEBAPP_URL || (APP_URL ? `${APP_URL.replace(/\/$/, "")}/index.html` : `https://t.me/${BOT_USERNAME}?startapp=play`);
 const ALLOWED_STAKES = new Set([6, 12, 15, 20, 25, 40, 50, 100]);
-const STARTING_POINTS = 6;
+const STARTING_POINTS = Math.max(0, Math.min(100000, Math.floor(Number(process.env.STARTING_POINTS) || 6)));
 const DB_PATH = path.join(__dirname, "db.json");
 const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
 const dbPool = DATABASE_URL ? new Pool({
@@ -217,7 +217,7 @@ app.get("/", (req, res) => res.status(200).json({ ok: true, service: "kora-flick
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", storage: dbPool ? "postgresql" : "local-json", timestamp: Date.now() }));
 
 const INDEX_HTML_PATH = path.join(__dirname, "index.html");
-app.use(express.static(__dirname, { index: false }));
+// Serve only public assets. Never expose the project root: it contains server.js and may contain db.json backups/state.\napp.use("/assets", express.static(path.join(__dirname, "assets"), { index: false, dotfiles: "deny" }));
 app.get(["/app", "/play", "/index.html"], (req, res) => {
   if (fs.existsSync(INDEX_HTML_PATH)) {
     return res.sendFile(INDEX_HTML_PATH);
