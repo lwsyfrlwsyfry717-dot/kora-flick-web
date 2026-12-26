@@ -426,6 +426,15 @@
     }
     /* Subtle mysterious net & ball silhouette inside Lobby & Modals */
     #hub-modal .modal-box {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      background:
+        linear-gradient(180deg, rgba(3, 10, 21, .84), rgba(3, 10, 18, .93)),
+        url("./assets/kora-flick-bot-bg.svg") center 38% / cover no-repeat,
+        linear-gradient(160deg, #131d33 0%, #0b1222 55%, #060a13 100%);
+    }
+    #hub-modal .modal-box > * { position: relative; z-index: 1; }
       background:
         url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cdefs%3E%3Cpattern id='mnet' width='24' height='20.8' patternUnits='userSpaceOnUse'%3E%3Cpath d='M0 10.4L6 0h12l6 10.4-6 10.4H6z' fill='none' stroke='%2394a3b8' stroke-width='0.5' stroke-opacity='0.06'/%3E%3C/pattern%3E%3C/defs%3E%3Crect width='180' height='180' fill='url(%23mnet)'/%3E%3Ccircle cx='140' cy='42' r='22' fill='none' stroke='%23facc15' stroke-width='0.9' stroke-opacity='0.06'/%3E%3Cpolygon points='140,34 147.6,39.5 144.7,48.5 135.3,48.5 132.4,39.5' fill='none' stroke='%23facc15' stroke-width='0.7' stroke-opacity='0.06'/%3E%3C/svg%3E"),
         radial-gradient(ellipse at 50% -18%, rgba(250, 204, 21, 0.2), transparent 56%),
@@ -632,7 +641,7 @@
             <div class="lobby-tile" id="tile-live"><span>👁</span><span>مشاهدة المباريات</span></div>
           </div>
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
-            <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>دعوة صديق • +20 نقطة</span></div>
+            <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>نافذة الدعوة • +20 نقطة</span></div>
           </div>
         </div>
       </div>
