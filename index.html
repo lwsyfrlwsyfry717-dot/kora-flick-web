@@ -1292,7 +1292,8 @@
     }
 
     function buildBallSprite(r) {
-      // Premium football finish. Keep the exact physics radius and circular silhouette.
+      // Classic football: clearly defined black pentagons on a bright white sphere.
+      // The original radius, sprite dimensions and physics remain unchanged.
       const res = Math.min(3, dpr * Math.max(1, viewScale));
       const size = (r + SPRITE_PAD) * 2;
       const sc = createOffscreen(size * res, size * res);
@@ -1300,104 +1301,80 @@
       c.setTransform(res, 0, 0, res, 0, 0);
       c.translate(r + SPRITE_PAD, r + SPRITE_PAD);
 
-      // Soft contact shadow, kept outside the ball's unchanged circular boundary.
-      const sh = c.createRadialGradient(1, r * 0.32, r * 0.12, 1, r * 0.32, r * 1.12);
-      sh.addColorStop(0, 'rgba(0,0,0,.48)');
-      sh.addColorStop(.68, 'rgba(0,0,0,.20)');
-      sh.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = sh;
-      c.beginPath(); c.arc(1, r * .28, r * 1.12, 0, Math.PI * 2); c.fill();
+      const shadow = c.createRadialGradient(0, r * .28, r * .12, 0, r * .28, r * 1.12);
+      shadow.addColorStop(0, 'rgba(0,0,0,.42)');
+      shadow.addColorStop(.72, 'rgba(0,0,0,.16)');
+      shadow.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = shadow;
+      c.beginPath(); c.arc(0, r * .25, r * 1.12, 0, Math.PI * 2); c.fill();
 
       c.save();
       c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
 
-      // Pearlescent white shell with a cool metallic edge.
-      const shell = c.createRadialGradient(-r * .38, -r * .42, r * .04, r * .08, r * .12, r * 1.12);
-      shell.addColorStop(0, '#ffffff');
-      shell.addColorStop(.34, '#f8fbff');
-      shell.addColorStop(.68, '#dce6f1');
-      shell.addColorStop(.88, '#aebdce');
-      shell.addColorStop(1, '#64748b');
-      c.fillStyle = shell;
+      const white = c.createRadialGradient(-r * .38, -r * .42, r * .04, 0, 0, r * 1.12);
+      white.addColorStop(0, '#ffffff');
+      white.addColorStop(.58, '#f8fafc');
+      white.addColorStop(.84, '#e2e8f0');
+      white.addColorStop(1, '#94a3b8');
+      c.fillStyle = white;
       c.fillRect(-r, -r, r * 2, r * 2);
 
-      // Six sculpted graphite panels; the paths are curved rather than plain pentagons.
-      const panel = c.createLinearGradient(-r * .45, -r * .5, r * .48, r * .58);
-      panel.addColorStop(0, '#334155');
-      panel.addColorStop(.42, '#111827');
-      panel.addColorStop(1, '#020617');
-      const accent = 'rgba(56,189,248,.92)';
-      c.fillStyle = panel;
-      c.strokeStyle = 'rgba(15,23,42,.82)';
-      c.lineWidth = Math.max(1, r * .055);
+      const pentagon = (x, y, radius, rotation) => {
+        c.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const angle = rotation + i * Math.PI * 2 / 5;
+          const px = x + Math.cos(angle) * radius;
+          const py = y + Math.sin(angle) * radius;
+          if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+        }
+        c.closePath();
+      };
+
+      const ink = c.createLinearGradient(-r * .35, -r * .5, r * .38, r * .48);
+      ink.addColorStop(0, '#263449');
+      ink.addColorStop(.48, '#080f1d');
+      ink.addColorStop(1, '#02050b');
+      c.fillStyle = ink;
+      c.strokeStyle = 'rgba(2,6,23,.96)';
+      c.lineWidth = Math.max(.8, r * .035);
       c.lineJoin = 'round';
 
-      // Central curved star panel.
-      c.beginPath();
-      c.moveTo(0, -r * .39);
-      c.quadraticCurveTo(r * .19, -r * .31, r * .34, -r * .12);
-      c.quadraticCurveTo(r * .38, r * .08, r * .20, r * .31);
-      c.quadraticCurveTo(0, r * .43, -r * .20, r * .31);
-      c.quadraticCurveTo(-r * .38, r * .08, -r * .34, -r * .12);
-      c.quadraticCurveTo(-r * .19, -r * .31, 0, -r * .39);
-      c.closePath(); c.fill(); c.stroke();
+      // One bold central pentagon.
+      pentagon(0, 0, r * .34, -Math.PI / 2);
+      c.fill(); c.stroke();
 
-      // Curved outer panels around the center.
+      // Five distinct surrounding pentagons, evenly spaced and clearly visible.
       for (let i = 0; i < 5; i++) {
-        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
-        c.save();
-        c.rotate(a);
-        c.beginPath();
-        c.moveTo(-r * .16, -r * .34);
-        c.quadraticCurveTo(-r * .42, -r * .60, -r * .78, -r * .72);
-        c.quadraticCurveTo(-r * .91, -r * .48, -r * .82, -r * .20);
-        c.quadraticCurveTo(-r * .60, -r * .10, -r * .34, -r * .08);
-        c.quadraticCurveTo(-r * .25, -r * .23, -r * .16, -r * .34);
-        c.closePath(); c.fill(); c.stroke();
-
-        // Thin electric-blue seam following each panel edge.
-        c.beginPath();
-        c.moveTo(-r * .24, -r * .29);
-        c.quadraticCurveTo(-r * .48, -r * .48, -r * .76, -r * .64);
-        c.strokeStyle = accent;
-        c.lineWidth = Math.max(.65, r * .025);
-        c.globalAlpha = .82;
-        c.stroke();
-        c.restore();
+        const angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        const cx = Math.cos(angle) * r * .69;
+        const cy = Math.sin(angle) * r * .69;
+        pentagon(cx, cy, r * .235, angle + Math.PI / 2);
+        c.fill(); c.stroke();
       }
 
-      // Fine panel seams and subtle micro-stitch marks.
-      c.globalAlpha = .55;
-      c.strokeStyle = '#64748b';
-      c.lineWidth = Math.max(.55, r * .018);
+      // Fine seams connecting the classic panels.
+      c.strokeStyle = 'rgba(30,41,59,.72)';
+      c.lineWidth = Math.max(.55, r * .022);
       for (let i = 0; i < 5; i++) {
-        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        const angle = -Math.PI / 2 + i * Math.PI * 2 / 5;
         c.beginPath();
-        c.moveTo(Math.cos(a) * r * .36, Math.sin(a) * r * .36);
-        c.lineTo(Math.cos(a) * r * .82, Math.sin(a) * r * .82);
+        c.moveTo(Math.cos(angle) * r * .34, Math.sin(angle) * r * .34);
+        c.lineTo(Math.cos(angle) * r * .48, Math.sin(angle) * r * .48);
         c.stroke();
       }
-      c.globalAlpha = 1;
 
-      // Glassy highlight and a restrained lower rim for depth.
-      const shine = c.createRadialGradient(-r * .38, -r * .43, 0, -r * .30, -r * .34, r * .78);
-      shine.addColorStop(0, 'rgba(255,255,255,.92)');
-      shine.addColorStop(.24, 'rgba(255,255,255,.34)');
+      // Gentle glossy highlight without washing out the black pentagons.
+      const shine = c.createRadialGradient(-r * .38, -r * .42, 0, -r * .28, -r * .30, r * .72);
+      shine.addColorStop(0, 'rgba(255,255,255,.72)');
+      shine.addColorStop(.28, 'rgba(255,255,255,.20)');
       shine.addColorStop(1, 'rgba(255,255,255,0)');
       c.fillStyle = shine;
       c.fillRect(-r, -r, r * 2, r * 2);
-
-      const lower = c.createLinearGradient(0, r * .38, 0, r);
-      lower.addColorStop(0, 'rgba(15,23,42,0)');
-      lower.addColorStop(1, 'rgba(15,23,42,.25)');
-      c.fillStyle = lower;
-      c.fillRect(-r, -r, r * 2, r * 2);
       c.restore();
 
-      // Keep the original exact circular outline and radius.
       c.beginPath();
       c.arc(0, 0, r, 0, Math.PI * 2);
-      c.strokeStyle = 'rgba(255,255,255,.96)';
+      c.strokeStyle = 'rgba(255,255,255,.98)';
       c.lineWidth = 1.35;
       c.stroke();
       return sc;
