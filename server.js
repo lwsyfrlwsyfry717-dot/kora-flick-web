@@ -482,6 +482,14 @@ function getDailyDateKey() {
 }
 
 
+function buildGroupLaunchButton(text, startParam) {
+  const cleanParam = String(startParam || "").trim();
+  const tgUrl = cleanParam
+    ? `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(cleanParam)}`
+    : WEBAPP_URL;
+  return { text, url: tgUrl };
+}
+
 function buildGameLaunchButton(text, startParam) {
   const cleanParam = String(startParam || "").trim();
   const baseHttps = (APP_URL || process.env.WEBAPP_URL || "").trim();
@@ -725,14 +733,14 @@ app.post("/webhook", async (req, res) => {
           const safeCreatorName = sanitizeUtf8(ch.playerName || "لاعب");
           const safeAcceptorName = sanitizeUtf8(ch.acceptedBy || "لاعب");
           const groupText = sanitizeUtf8([
-            `⚔️ ${safeAcceptorName} قبل تحدي ${safeCreatorName}!`,
+            "⚔️ قبول التحدي", `قبل ${safeAcceptorName} تحدي ${safeCreatorName}!`,
             "",
             "🔴 المباراة جارية الآن...",
             `💰 مبلغ الرهان: ${stake} نقطة`
           ].join("\n"));
           const groupMarkup = {
             inline_keyboard: [
-              [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
+              [buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
               [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
             ]
           };
@@ -1288,7 +1296,7 @@ app.post("/api/challenge/accept", async (req, res) => {
     const safePlayer = sanitizeUtf8(ch.playerName || "لاعب");
     const safeAcceptor = sanitizeUtf8(acceptorName || "لاعب");
     const updatedText = sanitizeUtf8([
-      `⚔️ ${safeAcceptor} قبل تحدي ${safePlayer}!`,
+      "⚔️ قبول التحدي", `قبل ${safeAcceptor} تحدي ${safePlayer}!`,
       "",
       "🔴 المباراة جارية الآن...",
       `🪙 الرهان: ${ch.stake} نقطة`
@@ -1296,16 +1304,17 @@ app.post("/api/challenge/accept", async (req, res) => {
 
     const acceptMarkup = {
       inline_keyboard: [
-        [buildGameLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
+        [buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
         [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
       ]
     };
 
     saveDb();
     if (BOT_TOKEN) {
-      replaceGroupChallengeMessage(ch, updatedText, acceptMarkup)
-        .then(() => { saveDb(); })
-        .catch(() => null);
+      await replaceGroupChallengeMessage(ch, updatedText, acceptMarkup).catch((err) => {
+        console.error("Group accept message failed:", err?.message || err);
+      });
+      saveDb();
     }
 
     return res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });

@@ -1618,13 +1618,6 @@
     let mfTimer = null;
     function showMatchFoundCountdown(opp, onDone) {
       if (mfTimer) { clearInterval(mfTimer); mfTimer = null; }
-      const modalEl = document.getElementById('match-found-modal');
-      if (modalEl) modalEl.classList.remove('active');
-      const searchEl = document.getElementById('search-modal');
-      if (searchEl) searchEl.classList.remove('active');
-      if (typeof onDone === 'function') onDone();
-      triggerToast('⚔️ انطلقت المباراة! ⚔️', '#facc15', '#fef08a', 1200);
-      return;
       const modal = document.getElementById('match-found-modal');
       const countEl = document.getElementById('mf-countdown');
       renderAvatarContent(document.getElementById('mf-my-avatar'), saveData.photoUrl, saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '🔥'));
@@ -1658,7 +1651,7 @@
             countEl.style.fontSize = '48px';
             countEl.style.color = '#10e868';
             modal.classList.remove('active');
-            onDone();
+            if (typeof onDone === 'function') onDone();
             triggerToast('⚔️ انطلقت المباراة! ⚔️', '#facc15', '#fef08a', 1500);
           }, 650);
         }
