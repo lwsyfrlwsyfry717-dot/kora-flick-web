@@ -1292,6 +1292,7 @@
     }
 
     function buildBallSprite(r) {
+      // Premium football finish. Keep the exact physics radius and circular silhouette.
       const res = Math.min(3, dpr * Math.max(1, viewScale));
       const size = (r + SPRITE_PAD) * 2;
       const sc = createOffscreen(size * res, size * res);
@@ -1299,51 +1300,108 @@
       c.setTransform(res, 0, 0, res, 0, 0);
       c.translate(r + SPRITE_PAD, r + SPRITE_PAD);
 
-      const sh = c.createRadialGradient(0.5, r * 0.25 + 2.5, r * 0.1, 0.5, r * 0.25 + 2.5, r * 1.08);
-      sh.addColorStop(0, 'rgba(0,0,0,0.62)'); sh.addColorStop(0.7, 'rgba(0,0,0,0.28)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
-      c.fillStyle = sh; c.beginPath(); c.arc(0.5, r * 0.2 + 2.5, r * 1.08, 0, Math.PI * 2); c.fill();
+      // Soft contact shadow, kept outside the ball's unchanged circular boundary.
+      const sh = c.createRadialGradient(1, r * 0.32, r * 0.12, 1, r * 0.32, r * 1.12);
+      sh.addColorStop(0, 'rgba(0,0,0,.48)');
+      sh.addColorStop(.68, 'rgba(0,0,0,.20)');
+      sh.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = sh;
+      c.beginPath(); c.arc(1, r * .28, r * 1.12, 0, Math.PI * 2); c.fill();
 
-      c.save(); c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
-      const bg = c.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.04, 0, 0, r * 1.05);
-      bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.52, '#f8fafc'); bg.addColorStop(0.80, '#e2e8f0'); bg.addColorStop(1, '#94a3b8');
-      c.fillStyle = bg; c.fillRect(-r, -r, r * 2, r * 2);
+      c.save();
+      c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.clip();
 
-      const drawPent = (cx, cy, rad, rot) => {
+      // Pearlescent white shell with a cool metallic edge.
+      const shell = c.createRadialGradient(-r * .38, -r * .42, r * .04, r * .08, r * .12, r * 1.12);
+      shell.addColorStop(0, '#ffffff');
+      shell.addColorStop(.34, '#f8fbff');
+      shell.addColorStop(.68, '#dce6f1');
+      shell.addColorStop(.88, '#aebdce');
+      shell.addColorStop(1, '#64748b');
+      c.fillStyle = shell;
+      c.fillRect(-r, -r, r * 2, r * 2);
+
+      // Six sculpted graphite panels; the paths are curved rather than plain pentagons.
+      const panel = c.createLinearGradient(-r * .45, -r * .5, r * .48, r * .58);
+      panel.addColorStop(0, '#334155');
+      panel.addColorStop(.42, '#111827');
+      panel.addColorStop(1, '#020617');
+      const accent = 'rgba(56,189,248,.92)';
+      c.fillStyle = panel;
+      c.strokeStyle = 'rgba(15,23,42,.82)';
+      c.lineWidth = Math.max(1, r * .055);
+      c.lineJoin = 'round';
+
+      // Central curved star panel.
+      c.beginPath();
+      c.moveTo(0, -r * .39);
+      c.quadraticCurveTo(r * .19, -r * .31, r * .34, -r * .12);
+      c.quadraticCurveTo(r * .38, r * .08, r * .20, r * .31);
+      c.quadraticCurveTo(0, r * .43, -r * .20, r * .31);
+      c.quadraticCurveTo(-r * .38, r * .08, -r * .34, -r * .12);
+      c.quadraticCurveTo(-r * .19, -r * .31, 0, -r * .39);
+      c.closePath(); c.fill(); c.stroke();
+
+      // Curved outer panels around the center.
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        c.save();
+        c.rotate(a);
         c.beginPath();
-        for (let i = 0; i < 5; i++) {
-          const a = rot + (i * Math.PI * 2) / 5;
-          const x = cx + Math.cos(a) * rad, y = cy + Math.sin(a) * rad;
-          if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
-        }
-        c.closePath();
-      };
-      const cr = r * 0.36, rot0 = -Math.PI / 2;
-      c.strokeStyle = '#1e293b'; c.lineWidth = Math.max(1.15, r * 0.068); c.lineJoin = 'round';
-      for (let i = 0; i < 5; i++) {
-        const a = rot0 + (i * Math.PI * 2) / 5;
-        c.beginPath(); c.moveTo(Math.cos(a) * cr * 0.9, Math.sin(a) * cr * 0.9); c.lineTo(Math.cos(a) * r * 0.8, Math.sin(a) * r * 0.8); c.stroke();
+        c.moveTo(-r * .16, -r * .34);
+        c.quadraticCurveTo(-r * .42, -r * .60, -r * .78, -r * .72);
+        c.quadraticCurveTo(-r * .91, -r * .48, -r * .82, -r * .20);
+        c.quadraticCurveTo(-r * .60, -r * .10, -r * .34, -r * .08);
+        c.quadraticCurveTo(-r * .25, -r * .23, -r * .16, -r * .34);
+        c.closePath(); c.fill(); c.stroke();
+
+        // Thin electric-blue seam following each panel edge.
+        c.beginPath();
+        c.moveTo(-r * .24, -r * .29);
+        c.quadraticCurveTo(-r * .48, -r * .48, -r * .76, -r * .64);
+        c.strokeStyle = accent;
+        c.lineWidth = Math.max(.65, r * .025);
+        c.globalAlpha = .82;
+        c.stroke();
+        c.restore();
       }
+
+      // Fine panel seams and subtle micro-stitch marks.
+      c.globalAlpha = .55;
+      c.strokeStyle = '#64748b';
+      c.lineWidth = Math.max(.55, r * .018);
       for (let i = 0; i < 5; i++) {
-        const a1 = rot0 + (i * Math.PI * 2) / 5, a2 = rot0 + ((i + 1) * Math.PI * 2) / 5, midA = (a1 + a2) / 2;
-        c.beginPath(); c.moveTo(Math.cos(a1) * r * 0.8, Math.sin(a1) * r * 0.8); c.lineTo(Math.cos(midA) * r * 1.0, Math.sin(midA) * r * 1.0); c.lineTo(Math.cos(a2) * r * 0.8, Math.sin(a2) * r * 0.8); c.stroke();
+        const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+        c.beginPath();
+        c.moveTo(Math.cos(a) * r * .36, Math.sin(a) * r * .36);
+        c.lineTo(Math.cos(a) * r * .82, Math.sin(a) * r * .82);
+        c.stroke();
       }
-      drawPent(0, 0, cr, rot0);
-      const pg = c.createRadialGradient(-cr * 0.2, -cr * 0.2, cr * 0.05, 0, 0, cr * 1.15);
-      pg.addColorStop(0, '#334155'); pg.addColorStop(0.55, '#0f172a'); pg.addColorStop(1, '#020617');
-      c.fillStyle = pg; c.fill();
-      for (let i = 0; i < 5; i++) {
-        const a = rot0 + (i * Math.PI * 2) / 5;
-        drawPent(Math.cos(a) * r * 1.0, Math.sin(a) * r * 1.0, cr * 0.88, a + Math.PI);
-        c.fillStyle = '#0f172a'; c.fill();
-      }
-      const shine = c.createRadialGradient(-r * 0.36, -r * 0.38, 0, -r * 0.36, -r * 0.38, r * 0.52);
-      shine.addColorStop(0, 'rgba(255,255,255,0.92)'); shine.addColorStop(0.42, 'rgba(255,255,255,0.32)'); shine.addColorStop(1, 'rgba(255,255,255,0)');
-      c.fillStyle = shine; c.fillRect(-r, -r, r * 2, r * 2);
+      c.globalAlpha = 1;
+
+      // Glassy highlight and a restrained lower rim for depth.
+      const shine = c.createRadialGradient(-r * .38, -r * .43, 0, -r * .30, -r * .34, r * .78);
+      shine.addColorStop(0, 'rgba(255,255,255,.92)');
+      shine.addColorStop(.24, 'rgba(255,255,255,.34)');
+      shine.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = shine;
+      c.fillRect(-r, -r, r * 2, r * 2);
+
+      const lower = c.createLinearGradient(0, r * .38, 0, r);
+      lower.addColorStop(0, 'rgba(15,23,42,0)');
+      lower.addColorStop(1, 'rgba(15,23,42,.25)');
+      c.fillStyle = lower;
+      c.fillRect(-r, -r, r * 2, r * 2);
       c.restore();
-      c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.strokeStyle = 'rgba(255,255,255,0.96)'; c.lineWidth = 1.5; c.stroke();
+
+      // Keep the original exact circular outline and radius.
+      c.beginPath();
+      c.arc(0, 0, r, 0, Math.PI * 2);
+      c.strokeStyle = 'rgba(255,255,255,.96)';
+      c.lineWidth = 1.35;
+      c.stroke();
       return sc;
     }
-
     function buildPlayerSprite(r, isGreen) {
       const res = Math.min(3, dpr * Math.max(1, viewScale)), size = (r + SPRITE_PAD) * 2, sc = createOffscreen(size * res, size * res), c = sc.getContext('2d');
       c.setTransform(res, 0, 0, res, 0, 0); c.translate(r + SPRITE_PAD, r + SPRITE_PAD);
