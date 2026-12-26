@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1400" viewBox="0 0 900 1400">
+<defs>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#081629"/><stop offset=".52" stop-color="#07101d"/><stop offset="1" stop-color="#02060d"/></linearGradient>
+ <radialGradient id="glow"><stop stop-color="#facc15" stop-opacity=".32"/><stop offset="1" stop-color="#facc15" stop-opacity="0"/></radialGradient>
+ <radialGradient id="blue"><stop stop-color="#38bdf8" stop-opacity=".26"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+ <linearGradient id="field" x2="0" y2="1"><stop stop-color="#123c39" stop-opacity=".05"/><stop offset=".5" stop-color="#0d493b" stop-opacity=".28"/><stop offset="1" stop-color="#071b1c" stop-opacity=".08"/></linearGradient>
+ <pattern id="grass" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M0 0h46v46H0z" fill="none" stroke="#67e8a5" stroke-opacity=".055"/><path d="M0 23h46M23 0v46" stroke="#67e8a5" stroke-opacity=".025"/></pattern>
+ <filter id="blur"><feGaussianBlur stdDeviation="38"/></filter>
+</defs>
+<rect width="900" height="1400" fill="url(#bg)"/>
+<ellipse cx="450" cy="270" rx="420" ry="300" fill="url(#glow)" filter="url(#blur)"/>
+<ellipse cx="80" cy="820" rx="260" ry="350" fill="url(#blue)" filter="url(#blur)"/>
+<ellipse cx="830" cy="1080" rx="280" ry="330" fill="url(#glow)" filter="url(#blur)"/>
+<!-- stadium floodlights -->
+<g opacity=".65" fill="#fef3c7"><circle cx="110" cy="105" r="5"/><circle cx="145" cy="105" r="5"/><circle cx="180" cy="105" r="5"/><circle cx="720" cy="105" r="5"/><circle cx="755" cy="105" r="5"/><circle cx="790" cy="105" r="5"/></g>
+<path d="M70 80L70 330M830 80L830 330" stroke="#64748b" stroke-opacity=".32" stroke-width="5"/>
+<path d="M55 125L250 420M845 125L650 420" stroke="#facc15" stroke-opacity=".1" stroke-width="2"/>
+<!-- stadium tiers -->
+<path d="M0 250Q450 80 900 250V560Q450 420 0 560Z" fill="#0c1c31" stroke="#facc15" stroke-opacity=".14" stroke-width="3"/>
+<path d="M0 315Q450 165 900 315M0 380Q450 235 900 380M0 445Q450 300 900 445" fill="none" stroke="#94a3b8" stroke-opacity=".13" stroke-width="5" stroke-dasharray="18 15"/>
+<path d="M0 520Q450 390 900 520V1400H0Z" fill="url(#field)"/>
+<path d="M0 520Q450 390 900 520V1400H0Z" fill="url(#grass)"/>
+<!-- faint pitch markings -->
+<g fill="none" stroke="#86efac" stroke-opacity=".19" stroke-width="4">
+ <path d="M90 650H810V1300H90Z"/>
+ <path d="M90 975H810M300 650V770H600V650M300 1300V1180H600V1300"/>
+ <circle cx="450" cy="975" r="112"/><circle cx="450" cy="975" r="8" fill="#86efac"/>
+ <path d="M340 650V565H560V650M340 1300V1385H560V1300"/>
+</g>
+<!-- glowing football -->
+<g transform="translate(450 930)">
+ <circle r="190" fill="url(#glow)"/>
+ <circle r="106" fill="#dbeafe" fill-opacity=".06" stroke="#facc15" stroke-opacity=".6" stroke-width="5"/>
+ <path d="M0-44L42-14L26 34H-26L-42-14Z" fill="#facc15" fill-opacity=".22" stroke="#fef3c7" stroke-opacity=".78" stroke-width="4"/>
+ <path d="M0-44L0-101M42-14L100-33M26 34L62 88M-26 34L-62 88M-42-14L-100-33" fill="none" stroke="#facc15" stroke-opacity=".5" stroke-width="5"/>
+ <path d="M-100-33L-76-82L0-101L76-82L100-33L62 88L-62 88Z" fill="none" stroke="#38bdf8" stroke-opacity=".28" stroke-width="3"/>
+</g>
+<!-- subtle diagonal energy streaks -->
+<g stroke-linecap="round" fill="none"><path d="M40 730L260 620M640 1260L870 1140M30 1160L210 1070" stroke="#38bdf8" stroke-opacity=".22" stroke-width="5"/><path d="M650 540L860 430M20 470L210 390" stroke="#facc15" stroke-opacity=".2" stroke-width="4"/></g>
+<rect width="900" height="1400" fill="#020617" opacity=".26"/>
+</svg>
