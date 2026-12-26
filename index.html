@@ -29,19 +29,25 @@
     #canvas-container { position: relative; width: 100%; max-width: 100%; flex: 1; padding: 0; display: flex; align-items: center; justify-content: center; }
     canvas { width: 100%; height: 100%; display: block; touch-action: none; }
     #goal-toast {
-      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(.94);
-      background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.93));
-      border: 1px solid rgba(250, 204, 21, 0.52); color: #fef08a;
-      padding: 9px 24px; border-radius: 999px; font-size: 20px; font-weight: 950; letter-spacing: 0.2px;
-      text-shadow: 0 1px 4px rgba(0,0,0,.6);
-      pointer-events: none; opacity: 0; max-width: calc(100vw - 24px);
+      position: absolute; top: 50%; left: 50%;
+      transform: translate(-50%, -46%) scale(.90);
+      background: linear-gradient(145deg, rgba(7,15,30,.97), rgba(20,34,55,.94));
+      border: 1px solid var(--toast-accent, rgba(250,204,21,.72));
+      color: #f8fafc; padding: 11px 23px; border-radius: 18px;
+      font-size: 15px; font-weight: 950; letter-spacing: .15px;
+      text-align: center; text-shadow: 0 2px 8px rgba(0,0,0,.72);
+      pointer-events: none; opacity: 0; max-width: calc(100% - 28px);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      transition: transform .26s cubic-bezier(.2,1.3,.4,1), opacity .22s ease;
-      z-index: 100006; backdrop-filter: blur(8px);
-      box-shadow: 0 10px 24px rgba(0,0,0,.52), 0 0 12px rgba(250,204,21,.16);
+      transition: transform .28s cubic-bezier(.2,1.3,.4,1), opacity .22s ease;
+      z-index: 100006; backdrop-filter: blur(14px) saturate(1.25);
+      box-shadow: 0 14px 32px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.12), 0 0 22px color-mix(in srgb, var(--toast-accent, #facc15) 22%, transparent);
+    }
+    #goal-toast::before {
+      content: ''; position: absolute; inset: 0 auto 0 0; width: 3px;
+      background: var(--toast-accent, #facc15); opacity: .9;
     }
     #goal-toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-    #goal-toast.goal-celebrate { animation: goalPop 0.55s ease-out; }
+    #goal-toast.goal-celebrate { animation: goalPop .55s ease-out; }
     @keyframes goalPop {
       0% { transform: translate(-50%, -50%) scale(.88); opacity: 0; }
       50% { transform: translate(-50%, -50%) scale(1.06); opacity: 1; }
@@ -58,7 +64,7 @@
       transition: transform .3s cubic-bezier(.2,1.35,.4,1), opacity .25s ease;
     }
     #train-banner.show { opacity: 1; transform: translate(-50%, 0); }
-    #emoji-toast { position: absolute; top: 12%; left: 50%; transform: translate(-50%,0) scale(.6); background: rgba(15,23,42,.94); border: 1px solid rgba(255,255,255,.22); padding: 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 800; opacity: 0; pointer-events: none; transition: all .22s ease; z-index: 16; }
+    #emoji-toast { position: absolute; top: 12%; left: 50%; transform: translate(-50%,0) scale(.82); background: linear-gradient(145deg,rgba(8,18,34,.96),rgba(24,39,61,.94)); border: 1px solid rgba(125,211,252,.32); padding: 8px 16px; border-radius: 16px; font-size: 16px; font-weight: 900; opacity: 0; pointer-events: none; transition: transform .24s ease, opacity .2s ease; z-index: 16; box-shadow: 0 10px 25px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.1); backdrop-filter:blur(12px); }
     #emoji-toast.show { opacity: 1; transform: translate(-50%,6px) scale(1); }
     .overlay-modal { position: fixed; inset: 0; background: rgba(5,8,14,.88); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 30; padding: 10px; touch-action: pan-y; pointer-events: auto; }
     #hub-modal { padding: 0; align-items: stretch; }
@@ -293,8 +299,8 @@
     .kf-forfeit-actions { display: flex; flex-direction: column; gap: 9px; }
     .kf-btn-cancel-exit { width: 100%; border: none; border-radius: 12px; padding: 11px 14px; font-size: 14px; font-weight: 900; background: linear-gradient(90deg, #16a34a, #22c55e); color: #fff; cursor: pointer; }
     .kf-btn-exit { width: 100%; border: none; border-radius: 12px; padding: 11px 14px; font-size: 14px; font-weight: 900; background: linear-gradient(90deg, #dc2626, #ef4444); color: #fff; cursor: pointer; }
-    .kf-net-toast { position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 24px); z-index: 100002; display: inline-flex; align-items: center; gap: 8px; padding: 9px 15px; border-radius: 999px; font-size: 12px; font-weight: 900; opacity: 0; pointer-events: none; transition: transform .24s ease, opacity .24s ease; box-shadow: 0 12px 30px rgba(0,0,0,.65); backdrop-filter: blur(8px); white-space: nowrap; }
-    .kf-net-toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .kf-net-toast { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translate(-50%, 24px) scale(.96); z-index: 100002; display: inline-flex; align-items: center; gap: 9px; padding: 11px 17px; border-radius: 16px; font-size: 12px; font-weight: 900; opacity: 0; pointer-events: none; transition: transform .26s cubic-bezier(.2,1.2,.4,1), opacity .22s ease; box-shadow: 0 14px 32px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.1); backdrop-filter: blur(14px); white-space: nowrap; max-width:calc(100vw - 24px); }
+    .kf-net-toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
     .kf-net-toast.offline { background: rgba(28, 10, 14, 0.96); border: 1.5px solid rgba(248, 113, 113, 0.85); color: #fecaca; }
     .kf-net-toast.online { background: rgba(8, 32, 20, 0.96); border: 1.5px solid rgba(74, 222, 128, 0.85); color: #bbf7d0; }
     .kf-net-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #ef4444; color: #fff; font-size: 11px; font-weight: 900; line-height: 1; }
@@ -1467,13 +1473,26 @@
     function myTeam() { return matchMode === 'online' ? (online.role === 'guest' ? 'green' : 'red') : 'red'; }
     function canControlNow() { return matchMode !== 'spectate' && phase === 'aiming' && turn === myTeam(); }
 
-    function triggerToast(msg, borderCol = '#facc15', textCol = '#facc15', ms = 1250) {
-      clearTimeout(toastTimeout); goalToastEl.textContent = msg; goalToastEl.style.borderColor = borderCol; goalToastEl.style.color = textCol;
-      goalToastEl.classList.toggle('goal-celebrate', msg === 'هدف!'); goalToastEl.classList.add('show'); toastTimeout = setTimeout(() => { goalToastEl.classList.remove('show'); goalToastEl.classList.remove('goal-celebrate'); }, ms);
+    function triggerToast(msg, borderCol = '#facc15', textCol = '#facc15', ms = 1750) {
+      clearTimeout(toastTimeout);
+      goalToastEl.textContent = msg;
+      goalToastEl.style.setProperty('--toast-accent', borderCol);
+      goalToastEl.style.borderColor = borderCol;
+      goalToastEl.style.color = textCol;
+      goalToastEl.classList.toggle('goal-celebrate', msg === 'هدف!' || String(msg).includes('انطلقت المباراة'));
+      goalToastEl.classList.add('show');
+      toastTimeout = setTimeout(() => {
+        goalToastEl.classList.remove('show');
+        goalToastEl.classList.remove('goal-celebrate');
+      }, Math.max(900, ms));
     }
     function showEmojiToast(txt) {
-      clearTimeout(emojiTimeout); emojiToastEl.textContent = txt; emojiToastEl.classList.add('show');
-      emojiTimeout = setTimeout(() => emojiToastEl.classList.remove('show'), 1800);
+      clearTimeout(emojiTimeout);
+      emojiToastEl.textContent = txt;
+      emojiToastEl.classList.remove('show');
+      void emojiToastEl.offsetWidth;
+      emojiToastEl.classList.add('show');
+      emojiTimeout = setTimeout(() => emojiToastEl.classList.remove('show'), 1900);
     }
 
     function syncHud() {
@@ -1594,9 +1613,9 @@
       const idx = goalResetStyle % PLAYER_OFFSET_X.length;
       const pOff = PLAYER_OFFSET_X[idx];
       const oppOff = OPP_BARRIER_OFFSET_X[idx];
-      // تقريب اللاعب ولاعب الخصم من الكرة مع إبقائهما في زاوية عكسية
-      const minGap = R_BALL + R_PLAYER + 4;
-      const redPY = bp.y + minGap + 10;
+      // مسافة انطلاق عادلة: تمنع التسديدة المباشرة من أول لمسة وتبقي اللاعبين قريبين من الكرة.
+      const minGap = R_BALL + R_PLAYER + 34;
+      const redPY = bp.y + minGap + 8;
       const greenPY = Math.min(greenLineY - R_PLAYER * 0.25, bp.y - (minGap + 8));
       const redPX = Math.max(fLeft + R_PLAYER + 14, Math.min(fRight - R_PLAYER - 14, bp.x + pOff));
       const greenPX = Math.max(fLeft + R_PLAYER + 14, Math.min(fRight - R_PLAYER - 14, bp.x + oppOff));
