@@ -580,7 +580,7 @@ function buildInviteText(user) {
     `💎 نقاط الدعوات المكتسبة: ${Number(user.referralPoints) || 0}`,
     "",
     "اضغط «مشاركة الدعوة» لإرسال رابطك مباشرةً."
-  ].join("\\n"));
+  ].join("\n"));
 }
 
 function buildInviteKeyboard(user) {
