@@ -1193,39 +1193,52 @@ app.post("/api/challenge", async (req, res) => {
       "تحدٍ 1vs1 بلعبة كرة الفليك ⚽"
     ].join("\n"));
 
-    const j = await telegramRequest("sendMessage", {
-      chat_id: CHAT_ID,
-      text,
-      disable_web_page_preview: true,
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
-          [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
-        ]
-      }
-    });
-
-    if (!j.ok) {
-      return res.status(502).json({ ok: false, error: j.description || "TELEGRAM_ERROR" });
-    }
-
-    const messageId = j.result && j.result.message_id ? j.result.message_id : null;
-    challenges.set(roomCode, {
+    // Save the matchmaking entry first. Group announcements are optional
+    // and must never block two players from being paired automatically.
+    const challenge = {
       playerName: safePlayerName,
       creatorId: userId,
       stake,
       stakeDeducted: false,
-      messageId,
+      messageId: null,
       chatId: CHAT_ID,
       status: "open",
       acceptedBy: null,
       acceptedById: null,
       settledAt: null,
       updatedAt: Date.now()
-    });
+    };
+    challenges.set(roomCode, challenge);
     saveDb();
 
-    return res.json({ ok: true, message_id: messageId });
+    let messageId = null;
+    let groupNotificationSent = false;
+    try {
+      const j = await telegramRequest("sendMessage", {
+        chat_id: CHAT_ID,
+        text,
+        disable_web_page_preview: true,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
+            [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
+          ]
+        }
+      });
+      if (j && j.ok) {
+        messageId = j.result && j.result.message_id ? j.result.message_id : null;
+        groupNotificationSent = true;
+        challenge.messageId = messageId;
+        challenge.updatedAt = Date.now();
+        saveDb();
+      } else {
+        console.warn("Group challenge announcement failed; matchmaking remains active:", j && j.description ? j.description : "TELEGRAM_ERROR");
+      }
+    } catch (telegramError) {
+      console.warn("Group challenge announcement error; matchmaking remains active:", telegramError && telegramError.message ? telegramError.message : "TELEGRAM_ERROR");
+    }
+
+    return res.json({ ok: true, message_id: messageId, group_notification_sent: groupNotificationSent });
   } catch (e) {
     const isAbort = e && e.name === "AbortError";
     return res.status(isAbort ? 504 : 500).json({
