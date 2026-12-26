@@ -715,15 +715,29 @@
         <div id="comp-list"></div>
       </div>
       <div id="tab-profile" class="tab-pane">
-        <div class="card">
-          <div class="card-title"><span>👤 ملفي والإعدادات</span></div>
-          <div class="stat-grid-3" style="margin-top:6px;">
-            <div class="stat-box"><b id="stat-points" style="color:#facc15;">0</b><span>النقاط</span></div>
-            <div class="stat-box"><b id="stat-wins" style="color:#1aff3c;">0</b><span>الانتصارات</span></div>
-            <div class="stat-box"><b id="stat-goals" style="color:#38bdf8;">0</b><span>الأهداف</span></div>
+        <div class="card" style="position:relative;overflow:hidden;padding:16px;background:radial-gradient(circle at 50% 0%,rgba(34,197,94,.17),transparent 48%),linear-gradient(145deg,rgba(15,23,42,.98),rgba(7,13,24,.98));border:1px solid rgba(148,163,184,.2);">
+          <div style="display:flex;align-items:center;gap:13px;padding:8px 4px 16px;border-bottom:1px solid rgba(148,163,184,.16);">
+            <div id="profile-avatar" class="lb-avatar" style="width:76px;height:76px;min-width:76px;font-size:28px;border:3px solid rgba(250,204,21,.75);box-shadow:0 0 0 5px rgba(250,204,21,.10),0 8px 24px rgba(0,0,0,.35);">⚽</div>
+            <div style="min-width:0;flex:1;text-align:right;">
+              <div style="font-size:10px;color:#86efac;font-weight:900;letter-spacing:.5px;">PLAYER PROFILE</div>
+              <div id="profile-display-name" style="font-size:19px;font-weight:1000;color:#f8fafc;overflow-wrap:anywhere;margin:4px 0;">اللاعب</div>
+              <div id="profile-level-points" style="font-size:12px;color:#facc15;font-weight:800;">🪙 0 نقطة</div>
+              <div style="font-size:10px;color:#94a3b8;margin-top:4px;">حسابك وإحصائياتك في كورة فليك</div>
+            </div>
           </div>
-          <div style="margin-top:8px;">
-            <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:4px;">اسم اللاعب (ثابت من تيليجرام)</label>
+          <div style="font-size:12px;font-weight:900;color:#cbd5e1;margin:14px 0 8px;">📊 إحصائياتك</div>
+          <div class="stat-grid-3" style="margin-top:6px;">
+            <div class="stat-box"><b id="stat-wins" style="color:#4ade80;">0</b><span>🏆 فوز</span></div>
+            <div class="stat-box"><b id="stat-losses" style="color:#fb7185;">0</b><span>❌ خسارة</span></div>
+            <div class="stat-box"><b id="stat-played" style="color:#38bdf8;">0</b><span>🎮 مباراة</span></div>
+          </div>
+          <div class="stat-grid-3" style="margin-top:8px;">
+            <div class="stat-box"><b id="stat-points" style="color:#facc15;">0</b><span>🪙 النقاط</span></div>
+            <div class="stat-box"><b id="stat-goals" style="color:#a78bfa;">0</b><span>⚽ الأهداف</span></div>
+            <div class="stat-box"><b id="stat-win-rate" style="color:#34d399;">0%</b><span>📈 نسبة الفوز</span></div>
+          </div>
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(148,163,184,.16);">
+            <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:5px;">اسم الحساب من تيليجرام</label>
             <input id="profile-name-input" class="input-box" type="text" maxlength="24" readonly disabled style="opacity:.75;cursor:not-allowed;" />
           </div>
         </div>
@@ -975,8 +989,18 @@
       document.getElementById('points-display').textContent = saveData.points;
       document.getElementById('hub-points').textContent = saveData.points;
       document.getElementById('stat-points').textContent = saveData.points;
-      document.getElementById('stat-wins').textContent = saveData.wins;
-      document.getElementById('stat-goals').textContent = saveData.goals;
+      document.getElementById('stat-wins').textContent = saveData.wins || 0;
+      document.getElementById('stat-losses').textContent = saveData.losses || 0;
+      document.getElementById('stat-played').textContent = saveData.played || ((saveData.wins || 0) + (saveData.losses || 0));
+      document.getElementById('stat-goals').textContent = saveData.goals || 0;
+      const profilePlayed = Number(saveData.played) || ((Number(saveData.wins) || 0) + (Number(saveData.losses) || 0));
+      document.getElementById('stat-win-rate').textContent = profilePlayed ? ((Number(saveData.wins || 0) / profilePlayed) * 100).toFixed(1) + '%' : '0%';
+      const profileName = document.getElementById('profile-display-name');
+      if (profileName) profileName.textContent = saveData.name || 'اللاعب';
+      const profilePoints = document.getElementById('profile-level-points');
+      if (profilePoints) profilePoints.textContent = '🪙 ' + (Number(saveData.points) || 0).toLocaleString() + ' نقطة';
+      const profileAvatar = document.getElementById('profile-avatar');
+      if (profileAvatar) renderAvatarContent(profileAvatar, saveData.photoUrl, saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '⚽'));
       const ln = document.getElementById('lobby-name'); if (ln) ln.textContent = saveData.name;
       const lp = document.getElementById('lobby-pts'); if (lp) lp.textContent = saveData.points;
       const la = document.getElementById('lobby-avatar'); if (la) renderAvatarContent(la, saveData.photoUrl, saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '🔥'));
