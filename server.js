@@ -512,16 +512,23 @@ function getReferralLink(userId) {
 }
 
 function buildMainMenuText(user) {
+  const points = Math.max(0, Number(user.points) || 0);
   return sanitizeUtf8([
-    "╔════════════════════════════╗",
-    "⚽  كــورة فــلــيــك | KORA FLICK  ⚽",
-    "╚════════════════════════════╝",
+    "╭━━━━━━━━━━━━━━━━━━━━━━╮",
+    "       ⚽  كــورة فــلــيــك",
+    "         𝐊𝐎𝐑𝐀 𝐅𝐋𝐈𝐂𝐊",
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
-    `👤 اللاعب: ${sanitizeUtf8(user.name || "لاعب")}`,
-    `🆔 الآيدي: ${user.id}`,
-    `💎 رصيدك: ${Number(user.points) || 0} نقطة`,
+    "👤  أهلاً بك في ملعب الأبطال",
+    "🎮  اللاعب: " + sanitizeUtf8(user.name || "لاعب"),
+    "🆔  رقم اللاعب: " + user.id,
     "",
-    "اختر الخدمة التي تريدها من الأزرار بالأسفل 👇"
+    "╭─────── 💎 رصيدك ───────╮",
+    "          " + points + " نقطة",
+    "╰───────────────────────╯",
+    "",
+    "🏆  تحدَّ، نافس، واجمع النقاط!",
+    "اختر إحدى الخدمات من القائمة:"
   ].join("\n"));
 }
 
@@ -530,8 +537,8 @@ function buildFreePointsKeyboard(user) {
   return {
     inline_keyboard: [
       [
-        { text: claimedToday ? "✅ الهدية مستلمة" : "🎁 الهدية اليومية +3", callback_data: "daily_gift" },
-        { text: "📤 نافذة الدعوة", callback_data: "invite" }
+        { text: claimedToday ? "✅ تم استلام الهدية" : "🎁 استلام +3 نقاط", callback_data: "daily_gift" },
+        { text: "👥 دعوة الأصدقاء", callback_data: "invite" }
       ],
       [
         { text: "🔄 تحديث", callback_data: "free_points" }
@@ -546,29 +553,37 @@ function buildFreePointsKeyboard(user) {
 function buildFreePointsText(user) {
   const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return sanitizeUtf8([
-    "╔════════════════════════════╗",
-    "🎁  نـقـاط مـجـانـيـة | KORA FLICK  🎁",
-    "╚════════════════════════════╝",
+    "╭━━━━━━━━━━━━━━━━━━━━━━╮",
+    "        🎁  مركز المكافآت",
+    "         𝐅𝐑𝐄𝐄 𝐏𝐎𝐈𝐍𝐓𝐒",
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
-    `💎 رصيدك الحالي: ${Number(user.points) || 0} نقطة`,
-    `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة الآن"}`,
+    "💎  رصيدك الحالي: " + (Number(user.points) || 0) + " نقطة",
+    "━━━━━━━━━━━━━━━━━━━━━━",
+    claimedToday ? "✅  استلمت هديتك اليومية لهذا اليوم" : "🎁  هديتك اليومية جاهزة!",
+    claimedToday ? "⏳  عد غداً لتحصل على 3 نقاط جديدة." : "✨  احصل على 3 نقاط مجانية كل يوم.",
     "",
-    claimedToday ? "عد غدًا للحصول على هديتك اليومية التالية." : "اضغط زر الهدية اليومية لإضافة 3 نقاط إلى رصيدك."
+    "اختر الهدية من الزر بالأسفل واستمتع!"
   ].join("\n"));
 }
 
 function buildInviteText(user) {
   const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
   return sanitizeUtf8([
-    "╔════════════════════════════╗",
-    "📤  دعوة صديق | KORA FLICK",
-    "╚════════════════════════════╝",
+    "╭━━━━━━━━━━━━━━━━━━━━━━╮",
+    "        📤  بوابة الأصدقاء",
+    "        𝐈𝐍𝐕𝐈𝐓𝐄 𝐅𝐑𝐈𝐄𝐍𝐃𝐒",
+    "╰━━━━━━━━━━━━━━━━━━━━━━╯",
     "",
-    "🎁 احصل على 20 نقطة عن كل صديق جديد ينضم عبر رابطك.",
-    `👥 الدعوات الناجحة: ${referralCount}`,
-    `💎 نقاط الدعوات المكتسبة: ${Number(user.referralPoints) || 0}`,
+    "🎁  ادعُ أصدقاءك واربح 20 نقطة",
+    "عن كل لاعب جديد ينضم عبر رابطك.",
     "",
-    "اضغط «مشاركة الدعوة» لإرسال رابطك مباشرةً."
+    "╭────── 📊 إحصائياتك ──────╮",
+    "👥  الدعوات الناجحة: " + referralCount,
+    "💎  نقاط الدعوات: " + (Number(user.referralPoints) || 0),
+    "╰────────────────────────╯",
+    "",
+    "🚀 شارك رابطك وابدأ بجمع المكافآت!"
   ].join("\n"));
 }
 
@@ -593,14 +608,14 @@ function buildMainMenuKeyboard(user) {
         { text: "📤 دعوة صديق", callback_data: "invite" }
       ],
       [
-        { text: "💸 تحويل النقاط", callback_data: "transfer_start" }
+        { text: "💎 تحويل النقاط", callback_data: "transfer_start" }
       ],
       [
-        { text: "📩 التواصل مع الإدارة", callback_data: "contact_start" },
+        { text: "🛟 الدعم الفني", callback_data: "contact_start" },
         { text: "💬 جروب اللعبة", url: GROUP_URL }
       ],
       [
-        { text: "🔄 تحديث الحساب", callback_data: "refresh_me" }
+        { text: "🔄 تحديث بياناتي", callback_data: "refresh_me" }
       ]
     ]
   };
