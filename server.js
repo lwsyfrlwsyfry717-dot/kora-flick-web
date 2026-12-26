@@ -317,7 +317,7 @@ function getWeeklyLeaderboard() {
   const w = ensureWeeklyCompetition();
   return Object.entries(w.scores || {}).map(([id, points]) => {
     const u = db.users[String(id)] || {};
-    return { userId: Number(id), name: u.name || "لاعب", points: Number(points)||0, wins: Number(u.wins)||0, losses: Number(u.losses)||0, played: Number(u.played)||0 };
+    return { userId: Number(id), name: u.name || "لاعب", photoUrl: typeof u.photoUrl === "string" ? u.photoUrl : "", points: Number(points)||0, wins: Number(u.wins)||0, losses: Number(u.losses)||0, played: Number(u.played)||0 };
   }).sort((a,b) => b.points-a.points).slice(0,14);
 }
 
@@ -1476,11 +1476,13 @@ app.post("/api/user/sync", (req, res) => {
     const id = Number(authUser.id);
     const key = String(id);
     const incomingName = sanitizeName([authUser.first_name, authUser.last_name].filter(Boolean).join(" ") || body.name || "لاعب");
+    const incomingPhoto = typeof authUser.photo_url === "string" && authUser.photo_url.startsWith("https://") && authUser.photo_url.length <= 2048 ? authUser.photo_url : "";
     if (!db.users[key]) {
-      db.users[key] = { id, name: incomingName, username: String(authUser.username || ""), points: STARTING_POINTS, welcomeBonusClaimed: true, createdAt: Date.now() };
+      db.users[key] = { id, name: incomingName, username: String(authUser.username || ""), photoUrl: incomingPhoto, points: STARTING_POINTS, welcomeBonusClaimed: true, createdAt: Date.now() };
     } else {
       db.users[key].name = incomingName;
       if (authUser.username) db.users[key].username = String(authUser.username);
+      if (incomingPhoto) db.users[key].photoUrl = incomingPhoto;
       if (!db.users[key].welcomeBonusClaimed) {
         db.users[key].points = STARTING_POINTS;
         db.users[key].welcomeBonusClaimed = true;
