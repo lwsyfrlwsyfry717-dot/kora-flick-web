@@ -513,7 +513,6 @@ function getReferralLink(userId) {
 
 function buildMainMenuText(user) {
   const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
-  const referralLink = getReferralLink(user.id);
   const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return sanitizeUtf8([
     "╔════════════════════════════╗",
@@ -528,25 +527,21 @@ function buildMainMenuText(user) {
     `🏅 نقاط الإحالات المكتسبة: ${Number(user.referralPoints) || 0} نقطة`,
     `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة مرة كل يوم"}`,
     "",
-    "🔗 رابط الإحالة الخاص بك:",
-    referralLink,
+    "📤 رابط الدعوة متاح من نافذة «دعوة صديق» داخل البوت.",
     "━━━━━━━━━━━━━━━━━━━━━━━━",
     "اختر الخدمة التي تريدها من الأزرار بالأسفل 👇"
   ].join("\n"));
 }
 
 function buildFreePointsKeyboard(user) {
-  const referralLink = getReferralLink(user.id);
-  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent("⚽ انضم إلى كورة فليك والعب معي!")}`;
   const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return {
     inline_keyboard: [
       [
         { text: claimedToday ? "✅ الهدية مستلمة" : "🎁 الهدية اليومية +3", callback_data: "daily_gift" },
-        { text: "👥 مشاركة الدعوة", url: shareUrl }
+        { text: "📤 نافذة الدعوة", callback_data: "invite" }
       ],
       [
-        { text: "🔗 فتح رابط الإحالة", url: referralLink },
         { text: "🔄 تحديث", callback_data: "free_points" }
       ],
       [
@@ -569,11 +564,35 @@ function buildFreePointsText(user) {
     `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة الآن"}`,
     `👥 المدعوون: ${referralCount} | 🏅 نقاط الإحالات: ${Number(user.referralPoints) || 0}`,
     "",
-    "🔗 رابط الإحالة الخاص بك:",
-    referralLink,
-    "",
-    "اختر طريقة الحصول على النقاط من الأزرار بالأسفل 👇"
+    "لإرسال دعوة والحصول على +20 نقطة، افتح نافذة «دعوة صديق» من الأزرار بالأسفل 👇"
   ].join("\n"));
+}
+
+function buildInviteText(user) {
+  const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
+  return sanitizeUtf8([
+    "╔════════════════════════════╗",
+    "📤  دعوة صديق | KORA FLICK",
+    "╚════════════════════════════╝",
+    "",
+    "🎁 احصل على 20 نقطة عن كل صديق جديد ينضم عبر رابطك.",
+    `👥 الدعوات الناجحة: ${referralCount}`,
+    `💎 نقاط الدعوات المكتسبة: ${Number(user.referralPoints) || 0}`,
+    "",
+    "اضغط «مشاركة الدعوة» لإرسال رابطك مباشرةً."
+  ].join("\\n"));
+}
+
+function buildInviteKeyboard(user) {
+  const referralLink = getReferralLink(user.id);
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent("⚽ انضم إلى كورة فليك والعب معي!")}`;
+  return {
+    inline_keyboard: [
+      [{ text: "📤 مشاركة الدعوة", url: shareUrl }],
+      [{ text: "🔗 فتح رابط الدعوة", url: referralLink }],
+      [{ text: "⬅️ رجوع للقائمة", callback_data: "refresh_me" }]
+    ]
+  };
 }
 
 function buildMainMenuKeyboard(user) {
@@ -582,6 +601,9 @@ function buildMainMenuKeyboard(user) {
       [buildGameLaunchButton("🎮 دخول اللعبة", "play")],
       [
         { text: "🎁 نقاط مجانية", callback_data: "free_points" },
+        { text: "📤 دعوة صديق", callback_data: "invite" }
+      ],
+      [
         { text: "💸 تحويل النقاط", callback_data: "transfer_start" }
       ],
       [
@@ -998,6 +1020,25 @@ app.post("/webhook", async (req, res) => {
             chat_id: chatId,
             text: buildMainMenuText(user),
             reply_markup: buildMainMenuKeyboard(user)
+          }).catch(() => {});
+        }
+        return res.sendStatus(200);
+      }
+
+      if (data === "invite") {
+        const edited = await telegramRequest("editMessageText", {
+          chat_id: chatId,
+          message_id: messageId,
+          text: buildInviteText(user),
+          disable_web_page_preview: true,
+          reply_markup: buildInviteKeyboard(user)
+        }).catch(() => null);
+        if (!edited || !edited.ok) {
+          await telegramRequest("sendMessage", {
+            chat_id: chatId,
+            text: buildInviteText(user),
+            disable_web_page_preview: true,
+            reply_markup: buildInviteKeyboard(user)
           }).catch(() => {});
         }
         return res.sendStatus(200);
