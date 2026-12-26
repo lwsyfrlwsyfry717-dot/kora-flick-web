@@ -454,7 +454,55 @@
       position: relative;
       z-index: 2;
     }
+    body.training-mode #hud-row-1 .score-pill .player-avatar-wrap:first-child {
+      display: none !important;
+    }
+    body.training-mode #hud-row-1 .score-pill {
+      justify-content: center;
+      gap: 12px;
+    }
+    body.training-mode #my-name-label {
+      display: block;
+    }
 
+
+    /* Kora Flick visual refresh */
+    .lobby-tile {
+      min-height: 76px;
+      padding: 16px 12px;
+      border-radius: 18px;
+      font-size: 13px;
+      gap: 8px;
+      background: linear-gradient(145deg, rgba(20,38,62,.98), rgba(11,20,38,.98));
+      border: 1px solid rgba(56,189,248,.24);
+      box-shadow: 0 8px 20px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,255,255,.05);
+    }
+    .lobby-tile:active {
+      transform: scale(.975);
+      border-color: rgba(45,212,191,.72);
+      box-shadow: 0 0 0 2px rgba(45,212,191,.12);
+    }
+    .lobby-quick-btn {
+      min-height: 48px;
+      border-radius: 16px !important;
+      font-size: 14px !important;
+      box-shadow: 0 8px 18px rgba(0,0,0,.22);
+    }
+    #goal-toast {
+      padding: 12px 25px;
+      border-radius: 18px;
+      font-size: 19px;
+      background: linear-gradient(135deg, rgba(8,25,43,.98), rgba(15,48,65,.97));
+      border: 1px solid rgba(45,212,191,.62);
+      box-shadow: 0 12px 34px rgba(0,0,0,.42), 0 0 22px rgba(45,212,191,.12);
+      backdrop-filter: blur(12px);
+    }
+    .icon-circle {
+      width: 32px;
+      height: 32px;
+      border: 1px solid rgba(45,212,191,.24);
+      background: linear-gradient(145deg, rgba(24,43,64,.98), rgba(12,22,39,.98));
+    }
   </style>
 </head>
 <body>
@@ -475,6 +523,7 @@
           <div class="score-numbers" id="score-display">0 - 0</div>
           <div class="player-avatar-wrap">
             <div class="avatar-ring avatar-red" id="my-avatar">🔥</div>
+            <div id="my-name-label" style="font-size:10px;font-weight:900;color:#f8fafc;max-width:64px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;">أنت</div>
             <div class="wins-tag" id="my-wins">🏆 0</div>
           </div>
         </div>
@@ -576,16 +625,12 @@
           <button class="lobby-quick-btn gold" id="btn-train-match">تدريب ⚽</button>
 
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
-            <div class="lobby-tile" id="tile-challenges"><span>⚔️</span><span>التحديات المتاحة</span></div>
+            <div class="lobby-tile" id="tile-challenges"><span>⚔️</span><span>التحديات</span></div>
           </div>
           <div class="lobby-grid-2">
             <div class="lobby-tile" id="tile-leaders"><span>🏅</span><span>المتصدرون</span></div>
             <div class="lobby-tile" id="tile-live"><span>👁</span><span>مشاهدة المباريات</span></div>
           </div>
-          <div class="lobby-grid-2" style="grid-template-columns:1fr;">
-            <div class="lobby-tile" id="tile-group" onclick="openGameGroup()"><span>💬</span><span>جروب اللعبة (Kora_7_9)</span></div>
-          </div>
-
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
             <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>دعوة صديق • +20 نقطة</span></div>
           </div>
@@ -1416,6 +1461,9 @@
     }
 
     function updateHudProfiles() {
+      document.body.classList.toggle('training-mode', Boolean(isTrainingMode));
+      const myNameLabel = document.getElementById('my-name-label');
+      if (myNameLabel) myNameLabel.textContent = saveData.name || 'أنت';
       if (matchMode === 'spectate' && spectateMatchRef) {
         document.getElementById('my-avatar').textContent = spectateMatchRef.p2.emoji || '🔴';
         document.getElementById('my-wins').textContent = `🏆 ${spectateMatchRef.p2.wins}`;
@@ -2211,7 +2259,6 @@
     let prev = performance.now();
     function frame(now) { const dt = Math.min(0.033, Math.max(0, (now - prev) / 1000)); prev = now; update(dt); render(); requestAnimationFrame(frame); }
 
-    const GROUP_URL = "https://t.me/Kora_7_9";
     const BOT_USERNAME = "O_yi_op_bot";
     const API_BASE_URL = "https://kora-flick-web.onrender.com";
     const CHALLENGE_API_URL = `${API_BASE_URL}/api/challenge`;
@@ -2379,11 +2426,6 @@
       } else {
         done();
       }
-    }
-
-    function openGameGroup() {
-      if (tg && tg.openTelegramLink) tg.openTelegramLink(GROUP_URL);
-      else window.open(GROUP_URL, "_blank", "noopener,noreferrer");
     }
 
     function notifyGroupChallenge(stake, roomCode) {

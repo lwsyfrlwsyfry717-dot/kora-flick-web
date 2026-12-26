@@ -1181,7 +1181,7 @@ app.post("/api/challenge", async (req, res) => {
   }
 });
 
-app.post("/api/challenge/cancel", (req, res) => {
+app.post("/api/challenge/cancel", async (req, res) => {
   try {
     const body = req.body || {};
     const authUser = verifyTelegramInitData(body.initData);
@@ -1198,11 +1198,25 @@ app.post("/api/challenge/cancel", (req, res) => {
     }
     ch.status = "cancelled_refunded";
     ch.updatedAt = Date.now();
-    saveDb();
+    await saveDb();
+    let messageDeleted = false;
+    let deleteError = null;
     if (ch.messageId) {
-      awaitCancelMessage(ch.messageId).catch(() => {});
+      try {
+        const deleted = await awaitCancelMessage(ch.messageId);
+        messageDeleted = Boolean(deleted && deleted.ok);
+        if (!messageDeleted) deleteError = deleted?.description || "TELEGRAM_DELETE_FAILED";
+      } catch (error) {
+        deleteError = error.message || "TELEGRAM_DELETE_FAILED";
+      }
     }
-    return res.json({ ok: true, refunded: Number(ch.stake) || 0, points: owner.points });
+    return res.json({
+      ok: true,
+      refunded: Number(ch.stake) || 0,
+      points: owner.points,
+      messageDeleted,
+      ...(deleteError ? { deleteError } : {})
+    });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "CANCEL_ERROR" });
   }
@@ -1227,12 +1241,12 @@ async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
 }
 
 async function awaitCancelMessage(messageId) {
-  if (!BOT_TOKEN) return;
-  return telegramRequest("editMessageText", {
+  if (!BOT_TOKEN || !messageId) {
+    return { ok: false, description: "NO_BOT_TOKEN_OR_MESSAGE_ID" };
+  }
+  return telegramRequest("deleteMessage", {
     chat_id: CHAT_ID,
-    message_id: messageId,
-    text: "❌ انتهت مهلة التحدي أو ألغاه صاحبه. تمت إعادة الرهان إلى رصيد صاحبه.",
-    reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] }
+    message_id: messageId
   });
 }
 
