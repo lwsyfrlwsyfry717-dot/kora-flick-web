@@ -15,8 +15,12 @@ if (!BOT_TOKEN) {
 } else if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(BOT_TOKEN)) {
   console.warn("⚠️ BOT_TOKEN format looks unusual. Verify it matches @BotFather without spaces or prefixes.");
 }
-const RAW_CHAT_ID = String(process.env.CHAT_ID || "@Kora_7_9").trim();
-const CHAT_ID = (/^-?\d+$/.test(RAW_CHAT_ID) || RAW_CHAT_ID.startsWith("@")) ? RAW_CHAT_ID : `@${RAW_CHAT_ID}`;
+const CHAT_TARGETS = String(process.env.CHAT_ID || "@Kora_7_9")
+  .split(",")
+  .map((chatId) => String(chatId || "").trim())
+  .filter(Boolean)
+  .map((chatId) => (/^-?\d+$/.test(chatId) || chatId.startsWith("@")) ? chatId : `@${chatId}`);
+const CHAT_ID = CHAT_TARGETS[0] || "@Kora_7_9";
 const BOT_USERNAME = process.env.BOT_USERNAME || "O_yi_op_bot";
 const GROUP_URL = process.env.GROUP_URL || "https://t.me/Kora_7_9";
 const ADMIN_CONTACT_URL = process.env.ADMIN_CONTACT_URL || `https://t.me/${BOT_USERNAME}`;
@@ -358,11 +362,7 @@ async function telegramRequest(method, payload) {
 }
 
 const SKIP_GROUP_CHECK = String(process.env.SKIP_GROUP_CHECK || "true").toLowerCase() !== "false";
-const GROUP_CHAT_IDS = String(process.env.CHAT_ID || "@Kora_7_9")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean)
-  .map((s) => (/^-?\d+$/.test(s) || s.startsWith("@") ? s : `@${s}`));
+const GROUP_CHAT_IDS = CHAT_TARGETS;
 
 async function checkMembershipDetail(userId) {
   if (SKIP_GROUP_CHECK) return { joined: true, reason: "SKIPPED" };
@@ -1140,29 +1140,41 @@ app.post("/api/challenge", async (req, res) => {
       "تحدٍ 1vs1 بلعبة كرة الفليك ⚽"
     ].join("\n"));
 
-    const j = await telegramRequest("sendMessage", {
-      chat_id: CHAT_ID,
-      text,
-      disable_web_page_preview: true,
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
-          [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
-        ]
+    const replyMarkup = {
+      inline_keyboard: [
+        [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
+        [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
+      ]
+    };
+    const sentMessages = [];
+    let telegramError = "TELEGRAM_ERROR";
+    for (const chatId of GROUP_CHAT_IDS) {
+      const j = await telegramRequest("sendMessage", {
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+        reply_markup: replyMarkup
+      });
+      if (j && j.ok && j.result && j.result.message_id) {
+        sentMessages.push({ chatId, messageId: j.result.message_id });
+      } else if (j && j.description) {
+        telegramError = j.description;
+        console.error("Challenge Telegram send failed:", { chatId, description: j.description });
       }
-    });
-
-    if (!j.ok) {
-      return res.status(502).json({ ok: false, error: j.description || "TELEGRAM_ERROR" });
     }
 
-    const messageId = j.result && j.result.message_id ? j.result.message_id : null;
+    if (!sentMessages.length) {
+      return res.status(502).json({ ok: false, error: "TELEGRAM_ERROR", description: telegramError });
+    }
+
+    const messageId = sentMessages[0].messageId;
     challenges.set(roomCode, {
       playerName: safePlayerName,
       creatorId: userId,
       stake,
       stakeDeducted: false,
       messageId,
+      messageIds: sentMessages,
       status: "open",
       acceptedBy: null,
       acceptedById: null,
@@ -1201,11 +1213,17 @@ app.post("/api/challenge/cancel", async (req, res) => {
     await saveDb();
     let messageDeleted = false;
     let deleteError = null;
-    if (ch.messageId) {
+    const messageEntries = Array.isArray(ch.messageIds) && ch.messageIds.length
+      ? ch.messageIds
+      : (ch.messageId ? [{ chatId: CHAT_ID, messageId: ch.messageId }] : []);
+    for (const entry of messageEntries) {
       try {
-        const deleted = await awaitCancelMessage(ch.messageId);
-        messageDeleted = Boolean(deleted && deleted.ok);
-        if (!messageDeleted) deleteError = deleted?.description || "TELEGRAM_DELETE_FAILED";
+        const deleted = await telegramRequest("deleteMessage", {
+          chat_id: entry.chatId,
+          message_id: entry.messageId
+        });
+        messageDeleted = messageDeleted || Boolean(deleted && deleted.ok);
+        if (!deleted || !deleted.ok) deleteError = deleted?.description || "TELEGRAM_DELETE_FAILED";
       } catch (error) {
         deleteError = error.message || "TELEGRAM_DELETE_FAILED";
       }
@@ -1224,18 +1242,28 @@ app.post("/api/challenge/cancel", async (req, res) => {
 
 async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
   if (!BOT_TOKEN || !ch) return null;
-  if (ch.messageId) {
-    await telegramRequest("deleteMessage", { chat_id: CHAT_ID, message_id: ch.messageId }).catch(() => null);
+  const oldEntries = Array.isArray(ch.messageIds) && ch.messageIds.length
+    ? ch.messageIds
+    : (ch.messageId ? [{ chatId: CHAT_ID, messageId: ch.messageId }] : []);
+  for (const entry of oldEntries) {
+    await telegramRequest("deleteMessage", { chat_id: entry.chatId, message_id: entry.messageId }).catch(() => null);
   }
-  const sent = await telegramRequest("sendMessage", {
-    chat_id: CHAT_ID,
-    text,
-    disable_web_page_preview: true,
-    reply_markup: replyMarkup
-  }).catch(() => null);
-  if (sent && sent.ok && sent.result && sent.result.message_id) {
-    ch.messageId = sent.result.message_id;
-    return sent.result.message_id;
+  const sentMessages = [];
+  for (const chatId of GROUP_CHAT_IDS) {
+    const sent = await telegramRequest("sendMessage", {
+      chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup
+    }).catch(() => null);
+    if (sent && sent.ok && sent.result && sent.result.message_id) {
+      sentMessages.push({ chatId, messageId: sent.result.message_id });
+    }
+  }
+  if (sentMessages.length) {
+    ch.messageIds = sentMessages;
+    ch.messageId = sentMessages[0].messageId;
+    return sentMessages[0].messageId;
   }
   return null;
 }

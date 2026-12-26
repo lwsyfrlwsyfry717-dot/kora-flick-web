@@ -2734,6 +2734,20 @@
               triggerToast('❌ رصيدك لا يكفي لهذا الرهان', '#ff2233', '#fca5a5', 2200);
               return;
             }
+            if (result && result.error === 'TELEGRAM_ERROR') {
+              cleanupOnline(true);
+              document.getElementById('search-modal').classList.remove('active');
+              const subEl = document.getElementById('search-sub-lbl');
+              if (subEl) subEl.textContent = '⚠️ لم تظهر رسالة التحدي في الجروب. تأكد أن البوت مشرف وأن CHAT_ID صحيح.';
+              triggerToast('⚠️ تعذر إرسال رسالة التحدي إلى الجروب', '#ff2233', '#fca5a5', 2600);
+              return;
+            }
+            if (result && result.error === 'SUBSCRIPTION_REQUIRED') {
+              cleanupOnline(true);
+              document.getElementById('search-modal').classList.remove('active');
+              triggerToast('اشترك في جروب اللعبة أولاً ثم أعد المحاولة', '#facc15', '#fef08a', 2600);
+              return;
+            }
             const subEl = document.getElementById('search-sub-lbl');
             if (subEl) subEl.textContent = '⚠️ تعذر إرسال إشعار الجروب مؤقتاً — جاري البحث عبر الشبكة المباشرة...';
           } else {
