@@ -2,6 +2,7 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { Pool } = require("pg");
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -24,9 +25,17 @@ const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || "";
 const WEBAPP_URL = process.env.WEBAPP_URL || (APP_URL ? `${APP_URL.replace(/\/$/, "")}/index.html` : `https://t.me/${BOT_USERNAME}?startapp=play`);
 const ALLOWED_STAKES = new Set([6, 12, 15, 20, 25, 40, 50, 100]);
 const STARTING_POINTS = 6;
-const BALANCE_RESET_VERSION = "reset_6_once_2026_12_25";
-
 const DB_PATH = path.join(__dirname, "db.json");
+const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
+const dbPool = DATABASE_URL ? new Pool({
+  connectionString: DATABASE_URL,
+  // Render PostgreSQL connections use TLS. Do not log the connection string.
+  ssl: { rejectUnauthorized: false },
+  max: 5,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
+}) : null;
+let saveQueue = Promise.resolve();
 
 const recentChallenges = new Map();
 const DEDUP_WINDOW_MS = 25 * 1000;
@@ -74,51 +83,92 @@ const sanitizeUtf8 = (value) => {
   return str.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
 };
 
-function loadDb() {
-  try {
+function applyLoadedState(raw) {
+  const state = raw && typeof raw === "object" ? raw : {};
+  db = {
+    ...db,
+    ...state,
+    users: state.users && typeof state.users === "object" ? state.users : {},
+    groupBoard: state.groupBoard && typeof state.groupBoard === "object"
+      ? state.groupBoard : { chatId: null, messageId: null },
+    challenges: state.challenges && typeof state.challenges === "object" ? state.challenges : {},
+    weeklyCompetition: state.weeklyCompetition && typeof state.weeklyCompetition === "object"
+      ? state.weeklyCompetition : null
+  };
+  challenges.clear();
+  for (const [code, value] of Object.entries(db.challenges)) {
+    if (value && typeof value === "object") challenges.set(code, value);
+  }
+}
+
+async function initializeDatabase() {
+  if (dbPool) {
+    await dbPool.query(`
+      CREATE TABLE IF NOT EXISTS kora_flick_state (
+        id SMALLINT PRIMARY KEY CHECK (id = 1),
+        payload JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    const result = await dbPool.query("SELECT payload FROM kora_flick_state WHERE id = 1");
+    if (result.rows.length) {
+      applyLoadedState(result.rows[0].payload);
+      console.log("Database ready: PostgreSQL state loaded.");
+      return;
+    }
+
+    // First deployment migration: import db.json only if the PostgreSQL state is empty.
+    let initialState = db;
     if (fs.existsSync(DB_PATH)) {
-      const raw = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
-      if (raw && typeof raw === "object") {
-        db.users = raw.users && typeof raw.users === "object" ? raw.users : {};
-        db.groupBoard = raw.groupBoard && typeof raw.groupBoard === "object"
-          ? raw.groupBoard
-          : { chatId: null, messageId: null };
-        db.challenges = raw.challenges && typeof raw.challenges === "object"
-          ? raw.challenges
-          : {};
-        db.weeklyCompetition = raw.weeklyCompetition && typeof raw.weeklyCompetition === "object"
-          ? raw.weeklyCompetition
-          : null;
-        for (const [cCode, cData] of Object.entries(db.challenges)) {
-          if (cData && typeof cData === "object") challenges.set(cCode, cData);
-        }
-        if (raw.balanceResetVersion !== BALANCE_RESET_VERSION) {
-          for (const u of Object.values(db.users)) {
-            if (u && typeof u === "object") {
-              u.points = STARTING_POINTS;
-              u.welcomeBonusClaimed = true;
-            }
-          }
-          db.balanceResetVersion = BALANCE_RESET_VERSION;
-          saveDb();
-        }
+      try {
+        const legacy = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+        if (legacy && typeof legacy === "object") initialState = legacy;
+      } catch (error) {
+        throw new Error(`Legacy db.json is invalid; refusing to initialise PostgreSQL: ${error.message}`);
       }
     }
-  } catch (e) {
-    console.error("DB load error:", e.message);
+    applyLoadedState(initialState);
+    await dbPool.query(
+      "INSERT INTO kora_flick_state (id, payload) VALUES (1, $1::jsonb) ON CONFLICT (id) DO NOTHING",
+      [JSON.stringify(db)]
+    );
+    console.log("Database ready: initial state created in PostgreSQL.");
+    return;
   }
+
+  // Local development fallback only. Render should have DATABASE_URL configured.
+  if (fs.existsSync(DB_PATH)) {
+    const raw = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+    applyLoadedState(raw);
+  }
+  console.warn("DATABASE_URL is not configured; using local db.json storage.");
 }
 
 function saveDb() {
-  try {
-    db.challenges = Object.fromEntries(challenges.entries());
-    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf8");
-  } catch (e) {
-    console.error("DB save error:", e.message);
-  }
-}
+  db.challenges = Object.fromEntries(challenges.entries());
+  const snapshot = JSON.stringify(db);
 
-loadDb();
+  if (dbPool) {
+    saveQueue = saveQueue
+      .then(() => dbPool.query(
+        `INSERT INTO kora_flick_state (id, payload, updated_at)
+         VALUES (1, $1::jsonb, NOW())
+         ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
+        [snapshot]
+      ))
+      .catch((error) => {
+        console.error("PostgreSQL save error:", error.message);
+      });
+    return saveQueue;
+  }
+
+  try {
+    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf8");
+  } catch (error) {
+    console.error("DB save error:", error.message);
+  }
+  return Promise.resolve();
+}
 
 app.use((req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -164,7 +214,7 @@ app.post("/__backup/export", (req, res) => {
 });
 
 app.get("/", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api" }));
-app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", timestamp: Date.now() }));
+app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", storage: dbPool ? "postgresql" : "local-json", timestamp: Date.now() }));
 
 const INDEX_HTML_PATH = path.join(__dirname, "index.html");
 app.use(express.static(__dirname, { index: false }));
@@ -356,7 +406,6 @@ async function removeOldGroupLeaderboard() {
   db.groupBoard = { chatId: null, messageId: null };
   saveDb();
 }
-setTimeout(() => removeOldGroupLeaderboard().catch(() => {}), 1500);
 
 function buildGroupBoardText() {
   const list = Object.values(db.users)
@@ -1406,9 +1455,6 @@ app.get("/api/user/:id", async (req, res) => {
   });
 });
 
-setInterval(() => {
-  try { ensureWeeklyCompetition(); } catch (e) { console.error("Weekly settlement error:", e.message); }
-}, 60 * 1000);
 
 async function ensureWebhookOnStartup() {
   if (!BOT_TOKEN) return;
@@ -1437,7 +1483,25 @@ async function ensureWebhookOnStartup() {
   }
 }
 
-app.listen(process.env.PORT || 3000, () => {
-  console.log("Server running");
-  ensureWebhookOnStartup().catch(() => {});
-});
+async function startServer() {
+  try {
+    await initializeDatabase();
+  } catch (error) {
+    console.error("Database initialisation failed:", error.message);
+    if (dbPool) await dbPool.end().catch(() => {});
+    process.exit(1);
+    return;
+  }
+
+  app.listen(process.env.PORT || 3000, () => {
+    console.log("Server running");
+    setTimeout(() => removeOldGroupLeaderboard().catch(() => {}), 1500);
+    setInterval(() => {
+      try { ensureWeeklyCompetition(); }
+      catch (error) { console.error("Weekly settlement error:", error.message); }
+    }, 60 * 1000);
+    ensureWebhookOnStartup().catch(() => {});
+  });
+}
+
+startServer();
