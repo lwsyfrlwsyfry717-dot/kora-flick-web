@@ -512,8 +512,6 @@ function getReferralLink(userId) {
 }
 
 function buildMainMenuText(user) {
-  const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
-  const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return sanitizeUtf8([
     "╔════════════════════════════╗",
     "⚽  كــورة فــلــيــك | KORA FLICK  ⚽",
@@ -522,13 +520,7 @@ function buildMainMenuText(user) {
     `👤 اللاعب: ${sanitizeUtf8(user.name || "لاعب")}`,
     `🆔 الآيدي: ${user.id}`,
     `💎 رصيدك: ${Number(user.points) || 0} نقطة`,
-    "━━━━━━━━━━━━━━━━━━━━━━━━",
-    `👥 أصدقاؤك المدعوون: ${referralCount}`,
-    `🏅 نقاط الإحالات المكتسبة: ${Number(user.referralPoints) || 0} نقطة`,
-    `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة مرة كل يوم"}`,
     "",
-    "📤 رابط الدعوة متاح من نافذة «دعوة صديق» داخل البوت.",
-    "━━━━━━━━━━━━━━━━━━━━━━━━",
     "اختر الخدمة التي تريدها من الأزرار بالأسفل 👇"
   ].join("\n"));
 }
@@ -552,8 +544,6 @@ function buildFreePointsKeyboard(user) {
 }
 
 function buildFreePointsText(user) {
-  const referralCount = Array.isArray(user.referrals) ? user.referrals.length : 0;
-  const referralLink = getReferralLink(user.id);
   const claimedToday = user.dailyGiftDate === getDailyDateKey();
   return sanitizeUtf8([
     "╔════════════════════════════╗",
@@ -562,9 +552,8 @@ function buildFreePointsText(user) {
     "",
     `💎 رصيدك الحالي: ${Number(user.points) || 0} نقطة`,
     `🎁 الهدية اليومية: ${claimedToday ? "تم استلامها اليوم ✅" : "+3 نقاط متاحة الآن"}`,
-    `👥 المدعوون: ${referralCount} | 🏅 نقاط الإحالات: ${Number(user.referralPoints) || 0}`,
     "",
-    "لإرسال دعوة والحصول على +20 نقطة، افتح نافذة «دعوة صديق» من الأزرار بالأسفل 👇"
+    claimedToday ? "عد غدًا للحصول على هديتك اليومية التالية." : "اضغط زر الهدية اليومية لإضافة 3 نقاط إلى رصيدك."
   ].join("\n"));
 }
 
