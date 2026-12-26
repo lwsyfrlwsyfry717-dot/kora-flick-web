@@ -507,6 +507,42 @@ function buildGameLaunchButton(text, startParam) {
   return { text, url: tgUrl };
 }
 
+async function sendPanelMessage(chatId, text, replyMarkup) {
+  const payload = { chat_id: chatId, caption: text, reply_markup: replyMarkup };
+  if (db.panelImageFileId) {
+    const photoResult = await telegramRequest("sendPhoto", {
+      ...payload,
+      photo: db.panelImageFileId
+    }).catch(() => null);
+    if (photoResult && photoResult.ok) return photoResult;
+  }
+  return telegramRequest("sendMessage", {
+    chat_id: chatId,
+    text,
+    disable_web_page_preview: true,
+    reply_markup: replyMarkup
+  }).catch(() => null);
+}
+
+async function updatePanelMessage(chatId, messageId, text, replyMarkup, isPhoto) {
+  if (isPhoto) {
+    const edited = await telegramRequest("editMessageCaption", {
+      chat_id: chatId,
+      message_id: messageId,
+      caption: text,
+      reply_markup: replyMarkup
+    }).catch(() => null);
+    if (edited && edited.ok) return edited;
+  }
+  if (messageId) {
+    await telegramRequest("deleteMessage", {
+      chat_id: chatId,
+      message_id: messageId
+    }).catch(() => null);
+  }
+  return sendPanelMessage(chatId, text, replyMarkup);
+}
+
 function getReferralLink(userId) {
   return `https://t.me/${BOT_USERNAME}?start=ref_${userId}`;
 }
@@ -673,6 +709,20 @@ app.post("/webhook", async (req, res) => {
 
       if (isGroup) return res.sendStatus(200);
 
+      // Admin can upload/replace the shared image used on all main bot panels.
+      if (Array.isArray(msg.photo) && ADMIN_USER_ID && Number(from.id) === ADMIN_USER_ID) {
+        const bestPhoto = msg.photo[msg.photo.length - 1];
+        if (bestPhoto && bestPhoto.file_id) {
+          db.panelImageFileId = bestPhoto.file_id;
+          saveDb();
+          await telegramRequest("sendMessage", {
+            chat_id: chatId,
+            text: "✅ تم حفظ صورة لوحات البوت. ستظهر مع القائمة الرئيسية والنقاط والدعوات."
+          }).catch(() => {});
+        }
+        return res.sendStatus(200);
+      }
+
       // Register a referral on the very first /start, even if the new player
       // still needs to join the required group. This prevents losing the invite.
       if (text.startsWith("/start ref_")) {
@@ -838,11 +888,7 @@ app.post("/webhook", async (req, res) => {
           }
         }
 
-        await telegramRequest("sendMessage", {
-          chat_id: chatId,
-          text: buildMainMenuText(user),
-          reply_markup: buildMainMenuKeyboard(user)
-        });
+        await sendPanelMessage(chatId, buildMainMenuText(user), buildMainMenuKeyboard(user));
         return res.sendStatus(200);
       }
 
@@ -1013,57 +1059,17 @@ app.post("/webhook", async (req, res) => {
             show_alert: false
           }).catch(() => {});
         }
-        const edited = await telegramRequest("editMessageText", {
-          chat_id: chatId,
-          message_id: messageId,
-          text: buildMainMenuText(user),
-          reply_markup: buildMainMenuKeyboard(user)
-        }).catch(() => null);
-        if (!edited || !edited.ok) {
-          await telegramRequest("sendMessage", {
-            chat_id: chatId,
-            text: buildMainMenuText(user),
-            reply_markup: buildMainMenuKeyboard(user)
-          }).catch(() => {});
-        }
+        await updatePanelMessage(chatId, messageId, buildMainMenuText(user), buildMainMenuKeyboard(user), Boolean(cq.message && cq.message.photo));
         return res.sendStatus(200);
       }
 
       if (data === "invite") {
-        const edited = await telegramRequest("editMessageText", {
-          chat_id: chatId,
-          message_id: messageId,
-          text: buildInviteText(user),
-          disable_web_page_preview: true,
-          reply_markup: buildInviteKeyboard(user)
-        }).catch(() => null);
-        if (!edited || !edited.ok) {
-          await telegramRequest("sendMessage", {
-            chat_id: chatId,
-            text: buildInviteText(user),
-            disable_web_page_preview: true,
-            reply_markup: buildInviteKeyboard(user)
-          }).catch(() => {});
-        }
+        await updatePanelMessage(chatId, messageId, buildInviteText(user), buildInviteKeyboard(user), Boolean(cq.message && cq.message.photo));
         return res.sendStatus(200);
       }
 
       if (data === "free_points") {
-        const edited = await telegramRequest("editMessageText", {
-          chat_id: chatId,
-          message_id: messageId,
-          text: buildFreePointsText(user),
-          disable_web_page_preview: true,
-          reply_markup: buildFreePointsKeyboard(user)
-        }).catch(() => null);
-        if (!edited || !edited.ok) {
-          await telegramRequest("sendMessage", {
-            chat_id: chatId,
-            text: buildFreePointsText(user),
-            disable_web_page_preview: true,
-            reply_markup: buildFreePointsKeyboard(user)
-          }).catch(() => {});
-        }
+        await updatePanelMessage(chatId, messageId, buildFreePointsText(user), buildFreePointsKeyboard(user), Boolean(cq.message && cq.message.photo));
         return res.sendStatus(200);
       }
 
@@ -1086,20 +1092,7 @@ app.post("/webhook", async (req, res) => {
           text: "🎉 تم إضافة +3 نقاط إلى رصيدك!",
           show_alert: false
         }).catch(() => {});
-        await telegramRequest("editMessageText", {
-          chat_id: chatId,
-          message_id: messageId,
-          text: buildFreePointsText(user),
-          disable_web_page_preview: true,
-          reply_markup: buildFreePointsKeyboard(user)
-        }).catch(async () => {
-          await telegramRequest("sendMessage", {
-            chat_id: chatId,
-            text: buildFreePointsText(user),
-            disable_web_page_preview: true,
-            reply_markup: buildFreePointsKeyboard(user)
-          }).catch(() => {});
-        });
+        await updatePanelMessage(chatId, messageId, buildFreePointsText(user), buildFreePointsKeyboard(user), Boolean(cq.message && cq.message.photo));
         return res.sendStatus(200);
       }
 
