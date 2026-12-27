@@ -1531,8 +1531,16 @@ app.post("/api/challenge/finish", async (req, res) => {
     const ch = challenges.get(roomCode);
     if (!ch) return res.status(404).json({ ok: false, error: "CHALLENGE_NOT_FOUND" });
     const participants = new Set([Number(ch.creatorId), Number(ch.acceptedById)]);
-    if (callerId !== Number(ch.creatorId)) return res.status(403).json({ ok: false, error: "ONLY_MATCH_HOST_CAN_SETTLE" });
+    const isForfeit = body.forfeit === true;
     if (!participants.has(callerId)) return res.status(403).json({ ok: false, error: "CALLER_NOT_IN_MATCH" });
+    // Normal match results remain host-only. A participant may report a forfeit
+    // so a disconnect/voluntary exit can still be settled when the host is gone.
+    if (callerId !== Number(ch.creatorId) && !isForfeit) {
+      return res.status(403).json({ ok: false, error: "ONLY_MATCH_HOST_CAN_SETTLE" });
+    }
+    if (isForfeit && callerId !== winnerId && callerId !== loserId) {
+      return res.status(403).json({ ok: false, error: "FORFEIT_REPORTER_NOT_IN_MATCH" });
+    }
     if (!participants.has(winnerId) || !participants.has(loserId) || winnerId === loserId) {
       return res.status(403).json({ ok: false, error: "PLAYER_NOT_IN_MATCH" });
     }
