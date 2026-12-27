@@ -762,6 +762,18 @@
             <div class="stat-box"><b id="stat-goals" style="color:#a78bfa;">0</b><span>⚽ الأهداف</span></div>
             <div class="stat-box"><b id="stat-win-rate" style="color:#34d399;">0%</b><span>📈 نسبة الفوز</span></div>
           </div>
+          <div id="profile-rank-card" style="margin-top:14px;padding:12px;border-radius:14px;background:linear-gradient(120deg,rgba(56,189,248,.13),rgba(250,204,21,.09));border:1px solid rgba(125,211,252,.22);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div><div style="font-size:10px;color:#94a3b8;font-weight:800;">رتبتك التنافسية</div><b id="profile-rank-name" style="font-size:17px;color:#facc15;">مبتدئ</b></div>
+              <div id="profile-rank-icon" style="font-size:28px;">⚽</div>
+            </div>
+            <div style="height:7px;border-radius:99px;background:rgba(148,163,184,.2);overflow:hidden;margin-top:10px;"><div id="profile-rank-progress" style="height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#facc15);border-radius:99px;transition:width .35s;"></div></div>
+            <div id="profile-rank-next" style="font-size:10px;color:#aebbd0;margin-top:6px;">ابدأ بالفوز لرفع رتبتك</div>
+          </div>
+          <div style="margin-top:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;"><b style="font-size:12px;color:#e2e8f0;">🏅 إنجازاتك</b><span id="profile-achievement-count" style="font-size:10px;color:#facc15;">0 / 6</span></div>
+            <div id="profile-achievements" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;"></div>
+          </div>
           <div style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(148,163,184,.16);">
             <label style="display:block;font-size:11px;color:#94a3b8;margin-bottom:5px;">اسم الحساب من تيليجرام</label>
             <input id="profile-name-input" class="input-box" type="text" maxlength="24" readonly disabled style="opacity:.75;cursor:not-allowed;" />
@@ -3277,9 +3289,66 @@
       }
     });
 
+    const PROFILE_PROGRESS_URL = `${API_BASE_URL}/api/user/progress`;
+    let profileProgressRequest = false;
+    const RANK_STEPS = [
+      { wins: 0, name: 'مبتدئ', icon: '⚽' },
+      { wins: 3, name: 'هاوٍ', icon: '🥉' },
+      { wins: 10, name: 'محترف', icon: '🥈' },
+      { wins: 25, name: 'نجم', icon: '🥇' },
+      { wins: 50, name: 'أسطورة', icon: '👑' }
+    ];
+    const ACHIEVEMENT_DEFS = [
+      { id: 'first_win', icon: '🏁', name: 'أول انتصار', desc: 'حقق أول فوز', wins: 1 },
+      { id: 'five_wins', icon: '🔥', name: 'بداية قوية', desc: 'حقق 5 انتصارات', wins: 5 },
+      { id: 'ten_wins', icon: '⚔️', name: 'مقاتل', desc: 'حقق 10 انتصارات', wins: 10 },
+      { id: 'twenty_five', icon: '🏆', name: 'بطل الميدان', desc: 'حقق 25 انتصاراً', wins: 25 },
+      { id: 'fifty_wins', icon: '💎', name: 'لاعب ذهبي', desc: 'حقق 50 انتصاراً', wins: 50 },
+      { id: 'hundred_matches', icon: '🌟', name: 'خبير فليك', desc: 'العب 100 مباراة', played: 100 }
+    ];
+    function paintProfileProgress(data = {}) {
+      const wins = Math.max(0, Number(data.wins ?? saveData.wins) || 0);
+      const played = Math.max(0, Number(data.played ?? saveData.played) || 0);
+      const currentIndex = RANK_STEPS.reduce((best, rank, i) => wins >= rank.wins ? i : best, 0);
+      const current = RANK_STEPS[currentIndex];
+      const next = RANK_STEPS[currentIndex + 1];
+      const progress = next ? Math.max(0, Math.min(100, ((wins - current.wins) / (next.wins - current.wins)) * 100)) : 100;
+      const rankName = document.getElementById('profile-rank-name');
+      const rankIcon = document.getElementById('profile-rank-icon');
+      const rankBar = document.getElementById('profile-rank-progress');
+      const rankNext = document.getElementById('profile-rank-next');
+      if (rankName) rankName.textContent = current.name;
+      if (rankIcon) rankIcon.textContent = current.icon;
+      if (rankBar) rankBar.style.width = progress + '%';
+      if (rankNext) rankNext.textContent = next ? `باقي ${next.wins - wins} فوز للوصول إلى ${next.name}` : 'وصلت إلى أعلى رتبة حالياً!';
+      const earned = ACHIEVEMENT_DEFS.filter(a => (a.wins && wins >= a.wins) || (a.played && played >= a.played));
+      const count = document.getElementById('profile-achievement-count');
+      if (count) count.textContent = `${earned.length} / ${ACHIEVEMENT_DEFS.length}`;
+      const list = document.getElementById('profile-achievements');
+      if (list) list.innerHTML = ACHIEVEMENT_DEFS.map(a => {
+        const unlocked = earned.some(e => e.id === a.id);
+        return `<div style="padding:9px 7px;border-radius:11px;text-align:center;background:${unlocked ? 'rgba(250,204,21,.12)' : 'rgba(15,23,42,.7)'};border:1px solid ${unlocked ? 'rgba(250,204,21,.36)' : 'rgba(148,163,184,.13)'};opacity:${unlocked ? '1' : '.58'};"><div style="font-size:20px;">${unlocked ? a.icon : '🔒'}</div><b style="display:block;font-size:10px;color:#f8fafc;margin-top:4px;">${a.name}</b><small style="font-size:9px;color:#94a3b8;">${a.desc}</small></div>`;
+      }).join('');
+    }
+    function fetchProfileProgress() {
+      if (profileProgressRequest || !(tg && tg.initData)) { paintProfileProgress(); return; }
+      profileProgressRequest = true;
+      fetch(PROFILE_PROGRESS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: tg.initData }), cache: 'no-store' })
+        .then(r => r.json()).then(d => {
+          if (!d || !d.ok || !d.user) return;
+          const u = d.user;
+          saveData.wins = Number(u.wins) || 0;
+          saveData.losses = Number(u.losses) || 0;
+          saveData.played = Number(u.played) || 0;
+          saveData.points = Number(u.points) || 0;
+          persistSave();
+          paintProfileProgress(u);
+        }).catch(() => paintProfileProgress()).finally(() => { profileProgressRequest = false; });
+    }
     function renderProfileTab() {
       document.getElementById('profile-name-input').value = saveData.name;
       persistSave();
+      fetchProfileProgress();
     }
 
     function renderAllHub() {
