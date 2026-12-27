@@ -1451,10 +1451,7 @@ app.post("/api/challenge/accept", async (req, res) => {
     ].join("\n"));
 
     const acceptMarkup = {
-      inline_keyboard: [
-        [buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)],
-        [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
-      ]
+      inline_keyboard: [[{ text: "💬 جروب اللعبة", url: GROUP_URL }]]
     };
 
     // Persist acceptance and answer the player before waiting on Telegram.
@@ -1519,7 +1516,7 @@ async function ensureLiveChallengeAnnouncement(ch, roomCode) {
     "",
     "🔥 تابعوا المواجهة مباشرة!"
   ].join("\n"));
-  const markup = { inline_keyboard: [[buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)]] };
+  const markup = { inline_keyboard: [[{ text: "💬 جروب اللعبة", url: GROUP_URL }]] };
   let messageId = null;
   for (let attempt = 1; attempt <= 3 && !messageId; attempt++) {
     messageId = await replaceGroupChallengeMessage(ch, liveText, markup).catch(err => {
@@ -1667,7 +1664,7 @@ app.post("/api/user/sync", (req, res) => {
       db.users[key].welcomeBonusClaimed = true;
     }
     saveDb();
-    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0, wins: Number(db.users[key].wins) || 0, losses: Number(db.users[key].losses) || 0, played: Number(db.users[key].played) || 0 } });
+    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0, wins: Number(db.users[key].wins) || 0, losses: Number(db.users[key].losses) || 0, played: Number(db.users[key].played) || 0, cosmeticInventory: Array.isArray(db.users[key].cosmeticInventory) ? db.users[key].cosmeticInventory : [], equippedFrame: db.users[key].equippedFrame || "" } });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "SYNC_ERROR" });
   }
@@ -1686,6 +1683,70 @@ app.post("/api/user/balance", (req, res) => {
     saveDb();
   }
   return res.json({ ok: true, user: { id, name: user.name || "لاعب", points: Number(user.points)||0 }, weeklyReward });
+});
+
+const COSMETIC_SHOP = Object.freeze({
+  frame_gold: { cost: 80 },
+  frame_ice: { cost: 65 },
+  frame_fire: { cost: 65 },
+  frame_emerald: { cost: 55 },
+  frame_violet: { cost: 55 },
+  frame_silver: { cost: 40 }
+});
+
+function cosmeticUserPayload(user) {
+  return {
+    id: Number(user.id),
+    points: Math.max(0, Number(user.points) || 0),
+    cosmeticInventory: Array.isArray(user.cosmeticInventory) ? user.cosmeticInventory : [],
+    equippedFrame: typeof user.equippedFrame === "string" ? user.equippedFrame : ""
+  };
+}
+
+app.post("/api/shop/purchase", async (req, res) => {
+  try {
+    const authUser = verifyTelegramInitData(req.body && req.body.initData);
+    if (!authUser) return res.status(401).json({ ok: false, error: "INVALID_TELEGRAM_AUTH" });
+    const itemId = String(req.body && req.body.itemId || "");
+    const item = COSMETIC_SHOP[itemId];
+    if (!item) return res.status(400).json({ ok: false, error: "INVALID_ITEM" });
+    const user = db.users[String(Number(authUser.id))];
+    if (!user) return res.status(404).json({ ok: false, error: "USER_NOT_FOUND" });
+    if (!Array.isArray(user.cosmeticInventory)) user.cosmeticInventory = [];
+    if (user.cosmeticInventory.includes(itemId)) {
+      return res.json({ ok: true, purchased: false, user: cosmeticUserPayload(user) });
+    }
+    const balance = Math.max(0, Number(user.points) || 0);
+    if (balance < item.cost) return res.status(409).json({ ok: false, error: "INSUFFICIENT_POINTS" });
+    user.points = balance - item.cost;
+    user.cosmeticInventory.push(itemId);
+    user.equippedFrame = itemId;
+    await saveDb();
+    return res.json({ ok: true, purchased: true, cost: item.cost, user: cosmeticUserPayload(user) });
+  } catch (error) {
+    console.error("Cosmetic purchase error:", error.message);
+    return res.status(500).json({ ok: false, error: "SHOP_PURCHASE_ERROR" });
+  }
+});
+
+app.post("/api/shop/equip", async (req, res) => {
+  try {
+    const authUser = verifyTelegramInitData(req.body && req.body.initData);
+    if (!authUser) return res.status(401).json({ ok: false, error: "INVALID_TELEGRAM_AUTH" });
+    const itemId = String(req.body && req.body.itemId || "");
+    if (!COSMETIC_SHOP[itemId]) return res.status(400).json({ ok: false, error: "INVALID_ITEM" });
+    const user = db.users[String(Number(authUser.id))];
+    if (!user) return res.status(404).json({ ok: false, error: "USER_NOT_FOUND" });
+    if (!Array.isArray(user.cosmeticInventory) || !user.cosmeticInventory.includes(itemId)) {
+      return res.status(403).json({ ok: false, error: "ITEM_NOT_OWNED" });
+    }
+    user.equippedFrame = itemId;
+    await saveDb();
+    return res.json({ ok: true, purchased: false, user: cosmeticUserPayload(user) });
+  } catch (error) {
+    console.error("Cosmetic equip error:", error.message);
+    return res.status(500).json({ ok: false, error: "SHOP_EQUIP_ERROR" });
+  }
 });
 
 app.post("/api/user/progress", (req, res) => {
@@ -1880,11 +1941,8 @@ function canSubscribeRealtimeRoom(roomCode, userId) {
   const uid = Number(userId);
   if (!challenge || !Number.isSafeInteger(uid) || uid <= 0) return false;
   if (isAcceptedRoomParticipant(roomCode, uid)) return true;
-  // The creator subscribes while the challenge is open; spectators may watch only after start.
-  return (challenge.status === "open" && uid === Number(challenge.creatorId)) ||
-    // The start endpoint records startedAt but intentionally keeps status="accepted"
-    // because settlement logic relies on that state. Only then may spectators subscribe.
-    (challenge.status === "accepted" && Boolean(challenge.startedAt));
+  // Open challenges are visible only to their creator; accepted rooms are participants-only.
+  return challenge.status === "open" && uid === Number(challenge.creatorId);
 }
 function attachRealtime(server) {
   server.on("upgrade", (request, socket, head) => {
