@@ -1,0 +1,35 @@
+name: Realtime relay validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/secure-emqx-relay]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --ignore-scripts
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Check inline browser scripts
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const vm = require('vm');
+          const html = fs.readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+          if (!scripts.length) throw new Error('No inline scripts found');
+          for (let i = 0; i < scripts.length; i++) {
+            const code = scripts[i][1].trim();
+            if (!code) continue;
+            new vm.Script(code, { filename: `index.html:inline-script-${i + 1}` });
+          }
+          console.log(`Validated ${scripts.length} inline script block(s).`);
+          NODE
