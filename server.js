@@ -810,7 +810,9 @@ app.post("/webhook", async (req, res) => {
           ch.acceptedById = Number(from.id);
           ch.stakeDeducted = false;
           ch.updatedAt = Date.now();
-          await saveDb();
+          // Update the in-memory challenge immediately and persist in the background.
+          // A slow database write must not delay the accept confirmation or game launch.
+          void saveDb();
 
           const replyTask = telegramRequest("sendMessage", {
             chat_id: chatId,
@@ -1454,11 +1456,11 @@ app.post("/api/challenge/accept", async (req, res) => {
       inline_keyboard: [[{ text: "💬 جروب اللعبة", url: GROUP_URL }]]
     };
 
-    // Persist acceptance and answer the player before waiting on Telegram.
-    // A slow/failing deleteMessage must not make a successful match look failed
-    // to the client (which could otherwise retry and collide with an accepted room).
-    await saveDb();
-    res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });
+    // The status is changed synchronously above, so another player cannot claim it.
+    // Start persistence without holding the HTTP response: slow database writes
+    // must not make a successful acceptance appear stuck on the player's phone.
+    void saveDb();
+    res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName });
     void deleteGroupChallengePost(ch).catch((err) => {
       console.error("Group challenge delete failed:", err?.message || err);
     });
