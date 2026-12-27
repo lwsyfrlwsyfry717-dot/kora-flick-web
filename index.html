@@ -2283,24 +2283,35 @@
       }
       if (matchMode === 'online' && online.role === 'host' && phase === 'moving' && online.client && online.connected && online.roomTopic) {
         const now = performance.now();
-        if (now - online.lastStateSentAt >= 50) {
+        if (now - online.lastStateSentAt >= 33) {
           online.lastStateSentAt = now;
           online.motionSeq = (online.motionSeq || 0) + 1;
+          // Frequent lightweight snapshots reduce visible delay without changing host physics.
           sendOnline({ type: 'motion_state', seq: online.motionSeq, sentAt: Date.now(), phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
         }
       } else if (matchMode === 'online' && online.role === 'guest' && phase === 'moving' && online.latestRemoteState) {
         const snapshot = online.latestRemoteState;
-        const ageMs = Math.max(0, Math.min(500, performance.now() - online.latestRemoteStateAt));
-        const blend = 1 - Math.exp(-Math.max(0.001, dt) * (ageMs > 220 ? 14 : 9));
+        const rawAge = Math.max(0, performance.now() - online.latestRemoteStateAt);
+        const ageMs = Math.min(180, rawAge);
+        // A short velocity look-ahead compensates for network transit time; cap it
+        // tightly so packet loss cannot make the guest drift far from host authority.
+        const leadFrames = ageMs / 16.667;
+        const blend = 1 - Math.exp(-Math.max(0.001, dt) * (rawAge > 180 ? 24 : 18));
         for (const sd of snapshot.discs) {
           const d = discs.find(item => item.id === sd.id);
           if (!d || !Number.isFinite(sd.x) || !Number.isFinite(sd.y) || !Number.isFinite(sd.vx) || !Number.isFinite(sd.vy)) continue;
+          const targetX = sd.x + sd.vx * leadFrames;
+          const targetY = sd.y + sd.vy * leadFrames;
           d.px = d.x; d.py = d.y;
-          d.x += (sd.x - d.x) * blend;
-          d.y += (sd.y - d.y) * blend;
+          d.x += (targetX - d.x) * blend;
+          d.y += (targetY - d.y) * blend;
           d.vx = sd.vx; d.vy = sd.vy;
         }
-        if (ageMs > 650) online.latestRemoteState = null;
+        // Drop stale snapshots and request a fresh authoritative state after a long gap.
+        if (rawAge > 500) {
+          online.latestRemoteState = null;
+          if (online.connected && online.role === 'guest') sendOnline({ type: 'request_sync' });
+        }
       }
     }
 
