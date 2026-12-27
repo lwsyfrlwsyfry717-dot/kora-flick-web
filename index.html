@@ -2215,15 +2215,14 @@
       }
       if (!moving && phase === 'moving' && !goalLock) {
         if (matchMode === 'online' && online.role === 'guest') {
-          // انتظر مزامنة الـ Host، وإذا تأخرت الشبكة افتح الدور بعد مهلة قصيرة لمنع التعليق
+          // المضيف وحده يقرر نهاية الحركة والدور التالي؛ لا تفتح الدور محلياً بحالة قديمة.
           if (!window.__guestSyncWaitTimer) {
             window.__guestSyncWaitTimer = setTimeout(() => {
               window.__guestSyncWaitTimer = null;
               if (matchMode === 'online' && online.role === 'guest' && phase === 'moving' && !goalLock) {
-                turn = (turn === 'red' ? 'green' : 'red');
-                timer = 15; phase = 'aiming'; syncHud();
+                sendOnline({ type: 'request_sync' });
               }
-            }, 1400);
+            }, 1100);
           }
           return;
         }
