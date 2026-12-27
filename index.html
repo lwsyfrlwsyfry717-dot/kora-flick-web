@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>كورة فليك _ Kora Flick v8</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #060a11; touch-action: manipulation; font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; color: #fff; }
@@ -2688,7 +2687,6 @@
       });
     }
 
-    const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
     const TOPIC_PREFIX = 'rashq_comp_bet_tg_v1';
     const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle', lastStateSentAt: 0, motionSeq: 0, lastRemoteSeq: 0, latestRemoteStateAt: 0, latestRemoteState: null };
 
@@ -2696,95 +2694,108 @@
     function getMyOnlineProfile() { return { id: online.peerId, userId: getTelegramUserId(), name: saveData.name, photoUrl: saveData.photoUrl || '', emoji: saveData.emoji, wins: saveData.wins, points: saveData.points, stake: selectedOnlineStake }; }
 
     function ensureMqttConnected(onReady) {
-      if (typeof mqtt === 'undefined') {
-        setNetStatus('لا يتوفر إنترنت', '');
-        triggerToast('تعذر الاتصال بخادم الأونلاين', '#ff2233', '#fca5a5', 1500);
+      if (online.client && online.connected) { if (onReady) onReady(); return; }
+      if (!window.Telegram || !window.Telegram.WebApp || !window.Telegram.WebApp.initData) {
+        setNetStatus('افتح اللعبة من تيليجرام للعب أونلاين', '');
+        triggerToast('الاتصال الآمن بالمباريات يتطلب فتح اللعبة من تيليجرام.', '#ff2233', '#fca5a5', 2200);
         return;
       }
-      if (online.client && online.connected) { if (onReady) onReady(); return; }
-      setNetStatus('جاري الاتصال...', 'waiting');
-      let bi = 0;
-      let hasConnected = false;
+      setNetStatus('جاري الاتصال الآمن...', 'waiting');
       let readyCalled = false;
-      const tryC = () => {
-        if (online.client) { try { online.client.end(true); } catch (_) {} }
-        const client = mqtt.connect(BROKERS[bi], {
-          clientId: 'rashq_' + online.peerId + '_' + Date.now().toString(36),
-          clean: true,
-          connectTimeout: 10000,
-          keepalive: 20,
-          reconnectPeriod: 1800,
-          resubscribe: true
+      let reconnectTimer = null;
+      let manuallyClosed = false;
+      const listeners = new Map();
+      const client = {
+        connected: false,
+        on(event, fn) { if (!listeners.has(event)) listeners.set(event, []); listeners.get(event).push(fn); return this; },
+        emit(event, ...args) { for (const fn of listeners.get(event) || []) { try { fn(...args); } catch (_) {} } },
+        subscribe(topic, callback) {
+          if (this.connected && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'subscribe', topic }));
+          if (callback) setTimeout(() => callback(null, [{ topic, qos: 0 }]), 0);
+          return this;
+        },
+        unsubscribe(topic, callback) {
+          if (this.connected && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'unsubscribe', topic }));
+          if (callback) setTimeout(() => callback(null), 0);
+          return this;
+        },
+        publish(topic, payload, options, callback) {
+          if (typeof options === 'function') callback = options;
+          if (!this.connected || !ws || ws.readyState !== WebSocket.OPEN) { if (callback) callback(new Error('offline')); return this; }
+          ws.send(JSON.stringify({ type: 'publish', topic, payload: String(payload) }));
+          if (callback) callback(null);
+          return this;
+        },
+        end(force) {
+          manuallyClosed = true;
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
+          this.connected = false;
+          return this;
+        }
+      };
+      let ws = null;
+      let attempt = 0;
+      let hasConnected = false;
+      const connect = () => {
+        if (manuallyClosed) return;
+        const wasConnected = hasConnected;
+        const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(scheme + '//' + location.host + '/realtime');
+        ws.addEventListener('open', () => {
+          ws.send(JSON.stringify({ type: 'auth', initData: window.Telegram.WebApp.initData, peerId: online.peerId }));
         });
-        online.client = client;
-        client.on('connect', () => {
-          if (online.client !== client) return;
-          const isReconnect = hasConnected;
-          hasConnected = true;
-          online.connected = true;
-          setNetStatus(isReconnect ? 'عاد الاتصال' : 'متصل', 'online');
-          client.subscribe(`${TOPIC_PREFIX}/direct/${online.peerId}`);
-          client.subscribe(`${TOPIC_PREFIX}/lobby`);
-          // MQTT drops room subscriptions after a fresh session; restore the active match room.
-          if (online.roomTopic && online.state !== 'idle') {
-            client.subscribe(online.roomTopic, (err) => {
-              if (err) {
-                setNetStatus('الاتصال عاد — تعذرت مزامنة الغرفة', 'waiting');
-                return;
-              }
-              if (isReconnect && matchMode === 'online' && phase !== 'game_over') {
-                // Do not treat the time spent offline as an opponent timeout.
+        ws.addEventListener('message', (event) => {
+          let packet; try { packet = JSON.parse(event.data); } catch (_) { return; }
+          if (packet.type === 'ready') {
+            attempt = 0;
+            client.connected = true;
+            online.connected = true;
+            hasConnected = true;
+            setNetStatus(wasConnected ? 'عاد الاتصال الآمن' : 'متصل بالخادم الآمن', 'online');
+            client.emit('connect');
+            client.subscribe(`${TOPIC_PREFIX}/direct/${online.peerId}`);
+            client.subscribe(`${TOPIC_PREFIX}/lobby`);
+            if (online.roomTopic && online.state !== 'idle') {
+              client.subscribe(online.roomTopic);
+              if (wasConnected && matchMode === 'online' && phase !== 'game_over') {
                 online.lastOppSeen = Date.now();
-                if (online.role === 'guest') {
-                  sendOnline({ type: 'request_sync' });
-                } else if (online.role === 'host') {
-                  sendOnline({
-                    type: 'sync', turn, redGoals, greenGoals, phase,
-                    discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy }))
-                  });
-                }
-                setNetStatus('عاد الاتصال — تمت مزامنة المباراة', 'online');
+                if (online.role === 'guest') sendOnline({ type: 'request_sync' });
+                else if (online.role === 'host') sendOnline({
+                  type: 'sync', turn, redGoals, greenGoals, phase,
+                  discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy }))
+                });
+                setNetStatus('عاد الاتصال — تمت استعادة المزامنة', 'online');
               }
-            });
-          }
-          publishCompPresence();
-          if (!window.__kfPresenceTimer) {
-            window.__kfPresenceTimer = setInterval(publishCompPresence, 15000);
-          }
-          if (!readyCalled && onReady) {
-            readyCalled = true;
-            const cb = onReady;
-            onReady = null;
-            cb();
+            }
+            publishCompPresence();
+            if (!window.__kfPresenceTimer) window.__kfPresenceTimer = setInterval(publishCompPresence, 15000);
+            if (!readyCalled && onReady) { readyCalled = true; const cb = onReady; onReady = null; cb(); }
+          } else if (packet.type === 'message' && typeof packet.topic === 'string') {
+            client.emit('message', packet.topic, { toString: () => packet.payload });
+          } else if (packet.type === 'error') {
+            setNetStatus('مشكلة في تمرير الرسائل', 'waiting');
           }
         });
-        client.on('reconnect', () => {
-          if (online.client === client) setNetStatus('إعادة الاتصال بالمباراة...', 'waiting');
-        });
-        client.on('offline', () => {
+        ws.addEventListener('close', () => {
           if (online.client !== client) return;
-          online.connected = false;
-          setNetStatus('الاتصال غير مستقر — نحاول العودة...', 'waiting');
-        });
-        client.on('message', handleMqttMessage);
-        client.on('error', () => {
-          if (online.client !== client) return;
-          if (!hasConnected && bi + 1 < BROKERS.length) {
-            bi++;
-            tryC();
-          } else if (!online.connected) {
-            setNetStatus('فشل الاتصال — إعادة المحاولة...', 'waiting');
+          client.connected = false; online.connected = false;
+          client.emit('offline');
+          if (!manuallyClosed) {
+            setNetStatus('انقطع الاتصال — نحاول استعادته...', 'waiting');
+            const delay = Math.min(10000, 1000 * Math.pow(1.7, attempt++));
+            reconnectTimer = setTimeout(connect, delay);
           }
         });
-        client.on('close', () => {
-          if (online.client !== client) return;
-          online.connected = false;
-          if (online.state !== 'idle') setNetStatus('انقطع الاتصال — نحاول استعادته...', 'waiting');
+        ws.addEventListener('error', () => {
+          client.emit('error', new Error('WebSocket connection failed'));
         });
       };
-      tryC();
+      online.client = client;
+      client.on('message', handleMqttMessage);
+      connect();
     }
-    function sendOnline(p) { if (online.client && online.connected && online.roomTopic) online.client.publish(online.roomTopic, JSON.stringify({ ...p, sender: online.peerId })); }
+
     function startHeartbeat() {
       stopHeartbeat(); online.lastOppSeen = Date.now();
       online.hbTimer = setInterval(() => {
