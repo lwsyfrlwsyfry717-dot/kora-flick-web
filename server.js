@@ -2,6 +2,9 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const http = require("http");
+const WebSocket = require("ws");
+const mqtt = require("mqtt");
 const { Pool } = require("pg");
 
 const app = express();
@@ -1746,6 +1749,135 @@ async function ensureWebhookOnStartup() {
   }
 }
 
+
+// Secure realtime relay: browser WSS -> this server -> private EMQX over MQTT/TLS.
+const MQTT_HOST = String(process.env.MQTT_HOST || "").trim().replace(/^mqtts?:\/\//i, "").replace(/:\d+$/, "");
+const MQTT_PORT = Number(process.env.MQTT_PORT || 8883);
+const MQTT_USERNAME = String(process.env.MQTT_USERNAME || "").trim();
+const MQTT_PASSWORD = String(process.env.MQTT_PASSWORD || "");
+const MQTT_TOPIC_PREFIX = String(process.env.MQTT_TOPIC_PREFIX || "rashq_comp_bet_tg_v1").replace(/\/+$/, "");
+let brokerClient = null;
+let brokerReady = false;
+const realtimeClients = new Set();
+const realtimeServer = new WebSocket.Server({ noServer: true, maxPayload: 16384 });
+const MAX_REALTIME_CLIENTS = 500;
+const REALTIME_RATE_PER_SECOND = 45;
+
+function startMqttBroker() {
+  if (!MQTT_HOST || !MQTT_USERNAME || !MQTT_PASSWORD) {
+    console.warn("Realtime relay disabled: MQTT_HOST/USERNAME/PASSWORD missing.");
+    return;
+  }
+  brokerClient = mqtt.connect(`mqtts://${MQTT_HOST}:${MQTT_PORT}`, {
+    username: MQTT_USERNAME, password: MQTT_PASSWORD,
+    clientId: "kora_flick_render_" + crypto.randomBytes(6).toString("hex"),
+    clean: true, connectTimeout: 12000, keepalive: 30,
+    reconnectPeriod: 2500, resubscribe: true,
+    rejectUnauthorized: true
+  });
+  brokerClient.on("connect", () => {
+    brokerReady = true;
+    console.log("Private EMQX connected (TLS).");
+    brokerClient.subscribe(`${MQTT_TOPIC_PREFIX}/#`, { qos: 0 }, (err) => {
+      if (err) console.error("EMQX subscribe failed:", err.message);
+    });
+  });
+  brokerClient.on("reconnect", () => { brokerReady = false; });
+  brokerClient.on("close", () => { brokerReady = false; });
+  brokerClient.on("error", (err) => console.error("EMQX connection error:", err.message));
+  brokerClient.on("message", (topic, payload) => {
+    for (const client of realtimeClients) {
+      if (client.readyState !== WebSocket.OPEN || !client.subscriptions) continue;
+      for (const filter of client.subscriptions) {
+        if (mqttTopicMatches(filter, topic)) {
+          try { client.send(JSON.stringify({ type: "message", topic, payload: payload.toString("utf8") })); } catch (_) {}
+          break;
+        }
+      }
+    }
+  });
+}
+function mqttTopicMatches(filter, topic) {
+  const f = String(filter).split("/");
+  const t = String(topic).split("/");
+  for (let n = 0; n < f.length; n++) {
+    if (f[n] === "#") return true;
+    if (n >= t.length || (f[n] !== "+" && f[n] !== t[n])) return false;
+  }
+  return f.length === t.length;
+}
+function validRealtimeTopic(topic) {
+  return typeof topic === "string" && topic.length <= 180 &&
+    topic.startsWith(MQTT_TOPIC_PREFIX + "/") &&
+    !topic.includes("+") && !topic.includes("#") &&
+    !topic.includes("..");
+}
+function attachRealtime(server) {
+  server.on("upgrade", (request, socket, head) => {
+    let pathname = "";
+    try { pathname = new URL(request.url, "http://localhost").pathname; } catch (_) {}
+    if (pathname !== "/realtime") { socket.destroy(); return; }
+    realtimeServer.handleUpgrade(request, socket, head, (ws) => realtimeServer.emit("connection", ws, request));
+  });
+  realtimeServer.on("connection", (ws) => {
+    if (realtimeClients.size >= MAX_REALTIME_CLIENTS || !brokerReady) {
+      ws.close(1013, brokerReady ? "capacity" : "broker unavailable");
+      return;
+    }
+    ws.isAuthenticated = false;
+    ws.subscriptions = new Set();
+    ws.rateWindow = Date.now();
+    ws.rateCount = 0;
+    const authTimer = setTimeout(() => { if (!ws.isAuthenticated) ws.close(4401, "authentication required"); }, 7000);
+    ws.on("message", (raw) => {
+      if (raw.length > 16384) { ws.close(1009, "message too large"); return; }
+      const now = Date.now();
+      if (now - ws.rateWindow >= 1000) { ws.rateWindow = now; ws.rateCount = 0; }
+      if (++ws.rateCount > REALTIME_RATE_PER_SECOND) { ws.close(1008, "rate limit"); return; }
+      let packet;
+      try { packet = JSON.parse(raw.toString()); } catch (_) { ws.close(1003, "invalid json"); return; }
+      if (!ws.isAuthenticated) {
+        if (!packet || packet.type !== "auth" || typeof packet.initData !== "string" || typeof packet.peerId !== "string" || !/^P[A-Z0-9]{4,20}$/.test(packet.peerId)) {
+          ws.close(4401, "invalid authentication"); return;
+        }
+        const user = verifyTelegramInitData(packet.initData);
+        if (!user) { ws.close(4401, "telegram authentication failed"); return; }
+        ws.userId = String(user.id);
+        ws.peerId = packet.peerId;
+        ws.isAuthenticated = true;
+        clearTimeout(authTimer);
+        realtimeClients.add(ws);
+        ws.send(JSON.stringify({ type: "ready", userId: ws.userId }));
+        return;
+      }
+      if (!packet || typeof packet.type !== "string") return;
+      if (packet.type === "subscribe" || packet.type === "unsubscribe") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic)) return;
+        if (packet.type === "subscribe") ws.subscriptions.add(topic);
+        else ws.subscriptions.delete(topic);
+        if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
+        return;
+      }
+      if (packet.type === "publish") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic) || typeof packet.payload !== "string" || packet.payload.length > 12000) return;
+        let body;
+        try { body = JSON.parse(packet.payload); } catch (_) { return; }
+        if (body && body.sender !== undefined && String(body.sender) !== ws.peerId) return;
+        if (topic === `${MQTT_TOPIC_PREFIX}/lobby` && body && body.id && String(body.id) !== ws.peerId) return;
+        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
+        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
+        brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
+          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
+        });
+      }
+    });
+    ws.on("close", () => { clearTimeout(authTimer); realtimeClients.delete(ws); });
+    ws.on("error", () => { clearTimeout(authTimer); realtimeClients.delete(ws); });
+  });
+}
+
 async function startServer() {
   try {
     await initializeDatabase();
@@ -1756,7 +1888,10 @@ async function startServer() {
     return;
   }
 
-  app.listen(process.env.PORT || 3000, () => {
+  const httpServer = http.createServer(app);
+  attachRealtime(httpServer);
+  startMqttBroker();
+  httpServer.listen(process.env.PORT || 3000, () => {
     console.log("Server running");
     setTimeout(() => removeOldGroupLeaderboard().catch(() => {}), 1500);
     setInterval(() => {
