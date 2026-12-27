@@ -1201,34 +1201,32 @@ app.post("/api/challenge", async (req, res) => {
     challenges.set(roomCode, challenge);
     saveDb();
 
-    let messageId = null;
-    let groupNotificationSent = false;
-    try {
-      const j = await telegramRequest("sendMessage", {
-        chat_id: CHAT_ID,
-        text,
-        disable_web_page_preview: true,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
-            [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
-          ]
-        }
-      });
+    // Do not make matchmaking wait for Telegram group delivery. The challenge is
+    // already registered above, so return immediately and post the announcement
+    // in the background. This lets the opponent pair as soon as the seek arrives.
+    res.json({ ok: true, message_id: null, group_notification_sent: false, matchmaking_ready: true });
+    void telegramRequest("sendMessage", {
+      chat_id: CHAT_ID,
+      text,
+      disable_web_page_preview: true,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "⚔️ قبول التحدي", url: acceptBotUrl }],
+          [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
+        ]
+      }
+    }).then((j) => {
       if (j && j.ok) {
-        messageId = j.result && j.result.message_id ? j.result.message_id : null;
-        groupNotificationSent = true;
-        challenge.messageId = messageId;
+        challenge.messageId = j.result && j.result.message_id ? j.result.message_id : null;
         challenge.updatedAt = Date.now();
         saveDb();
       } else {
         console.warn("Group challenge announcement failed; matchmaking remains active:", j && j.description ? j.description : "TELEGRAM_ERROR");
       }
-    } catch (telegramError) {
+    }).catch((telegramError) => {
       console.warn("Group challenge announcement error; matchmaking remains active:", telegramError && telegramError.message ? telegramError.message : "TELEGRAM_ERROR");
-    }
-
-    return res.json({ ok: true, message_id: messageId, group_notification_sent: groupNotificationSent });
+    });
+    return;
   } catch (e) {
     const isAbort = e && e.name === "AbortError";
     return res.status(isAbort ? 504 : 500).json({
