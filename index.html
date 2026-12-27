@@ -2919,6 +2919,42 @@
         currentStake = stake;
         online.state = 'searching';
         startSearchWindow(stake, challengeRoomCode, 'host');
+        // Connect to the realtime lobby while the server registers the stake.
+        // Start publishing only after BOTH are ready, so a fast match cannot race
+        // ahead of challenge registration on the server.
+        let mqttReady = false;
+        let challengeReady = false;
+        let seekStarted = false;
+        const beginQuickSeek = () => {
+          if (seekStarted || !mqttReady || !challengeReady || online.state !== 'searching') return;
+          seekStarted = true;
+          enterOnlineRoom(challengeRoomCode, 'host', () => {
+            setNetStatus(`بحث عن خصم حقيقي (رهان ${stake})...`, 'waiting');
+            const publishSeek = () => {
+              if (online.state !== 'searching' || !online.client || !online.connected) {
+                if (online.lobbyTimer) { clearInterval(online.lobbyTimer); online.lobbyTimer = null; }
+                return;
+              }
+              online.client.publish(`${TOPIC_PREFIX}/lobby`, JSON.stringify({
+                type: 'seek',
+                id: online.peerId,
+                name: saveData.name,
+                photoUrl: saveData.photoUrl || '',
+                emoji: saveData.emoji || '🔥',
+                stake,
+                wins: saveData.wins || 0,
+                points: saveData.points || 0,
+                roomCode: challengeRoomCode,
+                sender: online.peerId
+              }));
+            };
+            publishSeek();
+            if (online.lobbyTimer) clearInterval(online.lobbyTimer);
+            // Faster lobby refresh: detect another player without waiting 2.5 seconds.
+            online.lobbyTimer = setInterval(publishSeek, 600);
+          });
+        };
+
         notifyGroupChallenge(stake, challengeRoomCode).then(result => {
           if (online.state !== 'searching') return;
           if (!result || !result.ok) {
@@ -2935,33 +2971,18 @@
           } else {
             fetchUserPointsFromServer();
           }
-          ensureMqttConnected(() => {
-            if (online.state !== 'searching') return;
-            enterOnlineRoom(challengeRoomCode, 'host', () => {
-              setNetStatus(`بحث عن خصم حقيقي (رهان ${stake})...`, 'waiting');
-              const publishSeek = () => {
-                if (online.state !== 'searching' || !online.client || !online.connected) {
-                  if (online.lobbyTimer) { clearInterval(online.lobbyTimer); online.lobbyTimer = null; }
-                  return;
-                }
-                online.client.publish(`${TOPIC_PREFIX}/lobby`, JSON.stringify({
-                  type: 'seek',
-                  id: online.peerId,
-                  name: saveData.name,
-                  photoUrl: saveData.photoUrl || '',
-                  emoji: saveData.emoji || '🔥',
-                  stake,
-                  wins: saveData.wins || 0,
-                  points: saveData.points || 0,
-                  roomCode: challengeRoomCode,
-                  sender: online.peerId
-                }));
-              };
-              publishSeek();
-              if (online.lobbyTimer) clearInterval(online.lobbyTimer);
-              online.lobbyTimer = setInterval(publishSeek, 2500);
-            });
-          });
+          challengeReady = true;
+          beginQuickSeek();
+        }).catch(() => {
+          if (online.state !== 'searching') return;
+          challengeReady = true;
+          beginQuickSeek();
+        });
+
+        ensureMqttConnected(() => {
+          if (online.state !== 'searching') return;
+          mqttReady = true;
+          beginQuickSeek();
         });
       }));
     }
