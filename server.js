@@ -1861,35 +1861,12 @@ function attachRealtime(server) {
       if (packet.type === "subscribe" || packet.type === "unsubscribe") {
         const topic = packet.topic;
         if (!validRealtimeTopic(topic)) return;
-        const directTopic = `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`;
-        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== directTopic) {
-          ws.send(JSON.stringify({ type: "error", message: "forbidden topic" }));
-          return;
+        const parts = topic.slice(MQTT_TOPIC_PREFIX.length + 1).split("/");
+        if (parts[0] === "direct" && parts[1] !== ws.peerId) {
+          ws.send(JSON.stringify({ type: "error", message: "forbidden topic" })); return;
         }
-        const roomMatch = topic.match(new RegExp("^" + MQTT_TOPIC_PREFIX.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      if (packet.type === "subscribe" || packet.type === "unsubscribe") {
-        const topic = packet.topic;
-        if (!validRealtimeTopic(topic)) return;
-        if (packet.type === "subscribe") ws.subscriptions.add(topic);
-        else ws.subscriptions.delete(topic);
-        if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
-        return;
-      }
-      if (packet.type === "publish") {
-        const topic = packet.topic;
-        if (!validRealtimeTopic(topic) || typeof packet.payload !== "string" || packet.payload.length > 12000) return;
-        let body;
-        try { body = JSON.parse(packet.payload); } catch (_) { return; }
-        if (body && body.sender !== undefined && String(body.sender) !== ws.peerId) return;
-        if (topic === `${MQTT_TOPIC_PREFIX}/lobby` && body && body.id && String(body.id) !== ws.peerId) return;
-        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
-        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
-        brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
-          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
-        });
-      }") + "/room/([A-Z0-9]{4,12})$"));
-        if (topic.includes("/room/") && (!roomMatch || !isAcceptedRoomParticipant(roomMatch[1], ws.userId))) {
-          ws.send(JSON.stringify({ type: "error", message: "room access denied" }));
-          return;
+        if (parts[0] === "room" && (parts.length !== 2 || !isAcceptedRoomParticipant(parts[1], ws.userId))) {
+          ws.send(JSON.stringify({ type: "error", message: "room access denied" })); return;
         }
         if (packet.type === "subscribe") ws.subscriptions.add(topic);
         else ws.subscriptions.delete(topic);
@@ -1903,37 +1880,20 @@ function attachRealtime(server) {
         try { body = JSON.parse(packet.payload); } catch (_) { return; }
         if (!body || typeof body !== "object" || Array.isArray(body)) return;
         if (body.sender !== undefined && String(body.sender) !== ws.peerId) return;
-        if (topic === `${MQTT_TOPIC_PREFIX}/lobby`) {
-          if (body.id && String(body.id) !== ws.peerId) return;
-        } else if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`)) {
-          if (topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
-        } else {
-          const roomMatch = topic.match(new RegExp("^" + MQTT_TOPIC_PREFIX.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      if (packet.type === "subscribe" || packet.type === "unsubscribe") {
-        const topic = packet.topic;
-        if (!validRealtimeTopic(topic)) return;
-        if (packet.type === "subscribe") ws.subscriptions.add(topic);
-        else ws.subscriptions.delete(topic);
-        if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
-        return;
-      }
-      if (packet.type === "publish") {
-        const topic = packet.topic;
-        if (!validRealtimeTopic(topic) || typeof packet.payload !== "string" || packet.payload.length > 12000) return;
-        let body;
-        try { body = JSON.parse(packet.payload); } catch (_) { return; }
-        if (body && body.sender !== undefined && String(body.sender) !== ws.peerId) return;
-        if (topic === `${MQTT_TOPIC_PREFIX}/lobby` && body && body.id && String(body.id) !== ws.peerId) return;
-        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
-        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
-        brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
-          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
-        });
-      }") + "/room/([A-Z0-9]{4,12})$"));
-          if (!roomMatch || !isAcceptedRoomParticipant(roomMatch[1], ws.userId)) {
-            ws.send(JSON.stringify({ type: "error", message: "room access denied" }));
-            return;
+        const parts = topic.slice(MQTT_TOPIC_PREFIX.length + 1).split("/");
+        if (parts[0] === "lobby") {
+          if (parts.length !== 1 || (body.id && String(body.id) !== ws.peerId)) return;
+        } else if (parts[0] === "direct") {
+          if (parts.length !== 2 || parts[1] === ws.peerId || body.type !== "match_found" || !/^[A-Z0-9]{4,12}$/.test(String(body.roomCode || ""))) return;
+          const target = [...realtimeClients].find((client) => client.isAuthenticated && client.peerId === parts[1] && client.readyState === WebSocket.OPEN);
+          if (!target || !isAcceptedRoomParticipant(body.roomCode, ws.userId) || !isAcceptedRoomParticipant(body.roomCode, target.userId)) {
+            ws.send(JSON.stringify({ type: "error", message: "direct match not authorized" })); return;
           }
-        }
+        } else if (parts[0] === "room") {
+          if (parts.length !== 2 || !isAcceptedRoomParticipant(parts[1], ws.userId)) {
+            ws.send(JSON.stringify({ type: "error", message: "room access denied" })); return;
+          }
+        } else return;
         if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
         brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
           if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
