@@ -1776,10 +1776,15 @@ function startMqttBroker() {
     rejectUnauthorized: true
   });
   brokerClient.on("connect", () => {
-    brokerReady = true;
-    console.log("Private EMQX connected (TLS).");
+    brokerReady = false;
     brokerClient.subscribe(`${MQTT_TOPIC_PREFIX}/#`, { qos: 0 }, (err) => {
-      if (err) console.error("EMQX subscribe failed:", err.message);
+      if (err) {
+        brokerReady = false;
+        console.error("EMQX subscribe failed:", err.message);
+        return;
+      }
+      brokerReady = true;
+      console.log("Private EMQX connected (TLS) and realtime topic subscription is ready.");
     });
   });
   brokerClient.on("reconnect", () => { brokerReady = false; });
@@ -1830,7 +1835,9 @@ function canSubscribeRealtimeRoom(roomCode, userId) {
   if (isAcceptedRoomParticipant(roomCode, uid)) return true;
   // The creator subscribes while the challenge is open; spectators may watch only after start.
   return (challenge.status === "open" && uid === Number(challenge.creatorId)) ||
-    (challenge.status === "started" && Boolean(challenge.startedAt));
+    // The start endpoint records startedAt but intentionally keeps status="accepted"
+    // because settlement logic relies on that state. Only then may spectators subscribe.
+    (challenge.status === "accepted" && Boolean(challenge.startedAt));
 }
 function attachRealtime(server) {
   server.on("upgrade", (request, socket, head) => {
