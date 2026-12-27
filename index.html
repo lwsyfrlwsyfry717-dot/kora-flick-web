@@ -628,7 +628,6 @@
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <button class="btn-primary" id="btn-train-again" style="display:none;background:linear-gradient(90deg, #fbbf24, #f59e0b);color:#171005;">تدرب مجدداً ⚽</button>
         <button class="btn-primary" id="btn-play-again">العب مرة أخرى</button>
         <button class="btn-secondary" id="btn-end-hub">العودة للرئيسية</button>
       </div>
@@ -663,14 +662,14 @@
           </div>
 
           <button class="lobby-quick-btn primary" id="btn-quick-online">لعب سريع<span id="hub-points" style="display:none;">12</span><span id="online-stake-lbl" style="display:none;">6</span></button>
-          <button class="lobby-quick-btn gold" id="btn-train-match">تدريب ⚽</button>
+
 
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
             <div class="lobby-tile" id="tile-challenges"><span>⚔️</span><span>التحديات</span></div>
           </div>
           <div class="lobby-grid-2">
             <div class="lobby-tile" id="tile-leaders"><span>🏅</span><span>المتصدرون</span></div>
-            <div class="lobby-tile" id="tile-live"><span>👁</span><span>مشاهدة المباريات</span></div>
+            <div class="lobby-tile" id="tile-shop"><span>🛍️</span><span>المتجر التجميلي</span></div>
           </div>
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
             <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>نافذة الدعوة • +20 نقطة</span></div>
@@ -712,17 +711,6 @@
         </div>
       </div>
 
-      <div id="tab-live" class="tab-pane">
-        <div class="card" style="margin-bottom:0;">
-          <div class="card-title">
-            <span>📺 المباريات المباشرة الآن</span>
-            <span style="font-size:10px;color:#4ade80;">● بث حي</span>
-          </div>
-          <div class="card-sub">تابع أي مباراة جارية حالياً بين خصمين وشاهد اللعب والنتيجة لحظة بلحظة:</div>
-          <div id="live-matches-list"></div>
-        </div>
-      </div>
-
       <div id="tab-comp" class="tab-pane">
         <div class="game-weekly-hero">
           <div class="game-weekly-top"><span class="game-weekly-kicker">KORA FLICK • WEEKLY CHALLENGE</span><span class="game-weekly-live"><i></i> جولة نشطة</span></div>
@@ -740,6 +728,15 @@
         <div class="game-leader-heading"><div><b>🔥 لوحة المتصدرين</b><small>الترتيب حسب نقاط الفوز التي جمعتها خلال هذا الأسبوع</small></div><span>TOP 14</span></div>
         <div id="comp-list"></div>
       </div>
+      <div id="tab-shop" class="tab-pane">
+        <div class="card" style="background:linear-gradient(145deg,rgba(30,41,59,.96),rgba(8,13,25,.98));border-color:rgba(250,204,21,.28);">
+          <div class="card-title"><span>🛍️ متجر كورة فليك</span><span style="color:#facc15;font-size:11px;">🪙 <b id="shop-balance">0</b></span></div>
+          <div class="card-sub">اشترِ إطارات وصوراً زخرفية لملفك الشخصي. جميع العناصر تجميلية ولا تمنح أي أفضلية في اللعب.</div>
+          <div id="shop-items" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;"></div>
+          <div style="font-size:10px;color:#94a3b8;margin-top:12px;text-align:center;">المشتريات محفوظة في حسابك ويمكنك تبديل العنصر المفعّل في أي وقت.</div>
+        </div>
+      </div>
+
       <div id="tab-profile" class="tab-pane">
         <div class="card" style="position:relative;overflow:hidden;padding:16px;background:radial-gradient(circle at 50% 0%,rgba(34,197,94,.17),transparent 48%),linear-gradient(145deg,rgba(15,23,42,.98),rgba(7,13,24,.98));border:1px solid rgba(148,163,184,.2);">
           <div style="display:flex;align-items:center;gap:13px;padding:8px 4px 16px;border-bottom:1px solid rgba(148,163,184,.16);">
@@ -780,9 +777,10 @@
           </div>
         </div>
       </div>
-      <div class="lobby-bottom-nav" id="lobby-bottom-nav" style="grid-template-columns:repeat(3,1fr);">
+      <div class="lobby-bottom-nav" id="lobby-bottom-nav" style="grid-template-columns:repeat(4,1fr);">
         <button class="lobby-nav-btn active" data-tab="tab-bet"><span>🏠</span><span>الرئيسية</span></button>
         <button class="lobby-nav-btn" data-tab="tab-comp"><span>🏅</span><span>ترتيب النقاط</span></button>
+        <button class="lobby-nav-btn" data-tab="tab-shop"><span>🛍️</span><span>المتجر</span></button>
         <button class="lobby-nav-btn" data-tab="tab-profile"><span>👤</span><span>ملفي / إعدادات</span></button>
       </div>
     </div>
@@ -2524,7 +2522,10 @@
         body: JSON.stringify({ initData: tg.initData, name: saveData.name })
       }).then(r => r.json()).then(d => {
         if (d && d.ok && d.user && Number.isFinite(Number(d.user.points))) {
-          saveData.points = Number(d.user.points); persistSave(); publishCompPresence();
+          saveData.points = Number(d.user.points);
+          saveData.cosmeticInventory = Array.isArray(d.user.cosmeticInventory) ? d.user.cosmeticInventory : [];
+          saveData.equippedFrame = d.user.equippedFrame || '';
+          persistSave(); publishCompPresence();
         }
       }).catch(() => {});
     }
@@ -3351,10 +3352,71 @@
       fetchProfileProgress();
     }
 
+    const SHOP_CATALOG = [
+      { id: 'frame_gold', name: 'إطار ذهبي', icon: '👑', cost: 80, color: '#facc15', desc: 'إطار ملكي لملفك' },
+      { id: 'frame_ice', name: 'إطار جليدي', icon: '❄️', cost: 65, color: '#7dd3fc', desc: 'لمعة جليدية' },
+      { id: 'frame_fire', name: 'إطار ناري', icon: '🔥', cost: 65, color: '#fb7185', desc: 'وهج ناري' },
+      { id: 'frame_emerald', name: 'إطار زمردي', icon: '💚', cost: 55, color: '#4ade80', desc: 'لمسة زمردية' },
+      { id: 'frame_violet', name: 'إطار بنفسجي', icon: '💜', cost: 55, color: '#c084fc', desc: 'وهج بنفسجي' },
+      { id: 'frame_silver', name: 'إطار فضي', icon: '🛡️', cost: 40, color: '#cbd5e1', desc: 'إطار فضي أنيق' }
+    ];
+    let shopBusy = false;
+    function renderShopTab() {
+      const root = document.getElementById('shop-items');
+      const balance = document.getElementById('shop-balance');
+      if (!root || !balance) return;
+      balance.textContent = Number(saveData.points) || 0;
+      applyEquippedFrame();
+      const inventory = new Set(Array.isArray(saveData.cosmeticInventory) ? saveData.cosmeticInventory : []);
+      const equipped = saveData.equippedFrame || '';
+      root.innerHTML = SHOP_CATALOG.map(item => {
+        const owned = inventory.has(item.id);
+        const active = equipped === item.id;
+        return `<div style="padding:11px 8px;border-radius:13px;background:rgba(15,23,42,.9);border:1px solid ${active ? item.color : 'rgba(148,163,184,.17)'};text-align:center;">
+          <div style="width:48px;height:48px;margin:0 auto 7px;border-radius:50%;border:4px solid ${item.color};box-shadow:0 0 13px ${item.color}55;display:grid;place-items:center;font-size:20px;">${item.icon}</div>
+          <b style="display:block;font-size:11px;">${item.name}</b><small style="display:block;color:#94a3b8;font-size:9px;margin:4px 0 8px;">${item.desc}</small>
+          <button class="btn-secondary" data-shop-id="${item.id}" style="padding:7px 5px;font-size:10px;border-color:${item.color};">${active ? 'مفعّل ✓' : owned ? 'تفعيل' : 'شراء • '+item.cost+' 🪙'}</button>
+        </div>`;
+      }).join('');
+      root.querySelectorAll('button[data-shop-id]').forEach(btn => btn.addEventListener('click', () => purchaseOrEquipCosmetic(btn.dataset.shopId)));
+    }
+    async function purchaseOrEquipCosmetic(itemId) {
+      if (shopBusy) return;
+      const item = SHOP_CATALOG.find(x => x.id === itemId);
+      if (!item || !(tg && tg.initData)) { showToast('افتح اللعبة من تيليجرام لإتمام الشراء'); return; }
+      shopBusy = true;
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/shop/${saveData.cosmeticInventory?.includes(itemId) ? 'equip' : 'purchase'}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initData: tg.initData, itemId })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || 'SHOP_REQUEST_FAILED');
+        saveData.points = Number(data.user.points) || 0;
+        saveData.cosmeticInventory = Array.isArray(data.user.cosmeticInventory) ? data.user.cosmeticInventory : [];
+        saveData.equippedFrame = data.user.equippedFrame || '';
+        persistSave();
+        applyEquippedFrame();
+        renderShopTab();
+        showToast(data.purchased ? 'تم الشراء بنجاح' : 'تم تفعيل العنصر');
+      } catch (error) {
+        const messages = { INSUFFICIENT_POINTS: 'رصيدك لا يكفي لشراء هذا العنصر', INVALID_ITEM: 'العنصر غير متاح', INVALID_TELEGRAM_AUTH: 'تعذر التحقق من حساب تيليجرام' };
+        showToast(messages[error.message] || 'تعذر إتمام العملية، حاول مجدداً');
+      } finally { shopBusy = false; }
+    }
+    function applyEquippedFrame() {
+      const item = SHOP_CATALOG.find(x => x.id === saveData.equippedFrame);
+      const color = item ? item.color : 'rgba(250,204,21,.75)';
+      ['profile-avatar','lobby-avatar'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.style.borderColor = color; el.style.boxShadow = `0 0 0 4px ${color}22,0 8px 24px rgba(0,0,0,.35)`; }
+      });
+    }
+
     function renderAllHub() {
       renderBetsTab();
       renderBettorsTab();
-      renderLiveTab();
+      renderShopTab();
       renderCompTab();
       renderProfileTab();
     }
@@ -3364,6 +3426,7 @@
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === tabId));
       renderAllHub();
       hubModalEl.classList.add('active');
+      if (tabId === 'tab-shop') renderShopTab();
       if (tabId === 'tab-comp') {
         fetchWeeklyCompetition(true);
         fetchLeaderboardFromServer(true);
@@ -3374,6 +3437,7 @@
     }
 
     document.querySelectorAll('.hub-tab, .lobby-nav-btn').forEach(t => t.addEventListener('click', () => openHub(t.dataset.tab)));
+    document.getElementById('tile-shop')?.addEventListener('click', () => openHub('tab-shop'));
     document.getElementById('screen-back').addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -3440,12 +3504,6 @@
         openHub('tab-comp');
       }
     });
-    document.getElementById('btn-train-again').addEventListener('click', () => {
-      endModalEl.classList.remove('active');
-      cleanupOnline();
-      isTrainingMode = true;
-      startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
-    });
     document.getElementById('btn-sound').addEventListener('click', e => { e.currentTarget.textContent = SFX.toggle() ? '🔊' : '🔇'; });
     document.getElementById('btn-refresh-bettors').addEventListener('click', () => { ensureMqttConnected(() => { publishCompPresence(); }); renderBettorsTab(); triggerToast('تم تحديث قائمة المراهنين', '#38bdf8', '#bae6fd', 900); });
 
@@ -3487,22 +3545,19 @@
 
     document.getElementById('tile-challenges')?.addEventListener('click', () => openHub('tab-bettors'));
     document.getElementById('tile-leaders')?.addEventListener('click', () => openHub('tab-comp'));
-    document.getElementById('tile-live')?.addEventListener('click', () => openHub('tab-live'));
     document.getElementById('btn-close-invite')?.addEventListener('click', () => document.getElementById('invite-modal').classList.remove('active'));
     document.getElementById('btn-copy-invite')?.addEventListener('click', copyInviteLink);
     function openInviteWindow() { document.getElementById('invite-modal').classList.add('active'); fetchReferralStats(); }
-    document.getElementById('btn-train-match')?.addEventListener('click', () => {
-      cleanupOnline();
-      isTrainingMode = true;
-      startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
-    });
 
     function handleTelegramStartParam() {
       const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(window.location.search).get("startapp");
       if (!sp) return;
       const parts = String(sp).split("_");
       const action = parts[0];
-      if (action !== "accept" && action !== "join" && action !== "watch") return;
+      if (action !== "accept" && action !== "join") {
+        if (action === "watch") triggerToast("المشاهدة غير متاحة؛ هذه اللعبة للمشاركين فقط", "#f59e0b", "#fde68a", 2200);
+        return;
+      }
       const roomCode = String(parts[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
       const stakeFromLink = Number(parts[2]) || 6;
       if (!roomCode) return;
