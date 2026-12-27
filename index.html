@@ -2717,13 +2717,26 @@
       let reconnectTimer = null;
       let manuallyClosed = false;
       const listeners = new Map();
+      const pendingSubscriptions = new Map();
       const client = {
         connected: false,
         on(event, fn) { if (!listeners.has(event)) listeners.set(event, []); listeners.get(event).push(fn); return this; },
         emit(event, ...args) { for (const fn of listeners.get(event) || []) { try { fn(...args); } catch (_) {} } },
         subscribe(topic, callback) {
-          if (this.connected && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'subscribe', topic }));
-          if (callback) setTimeout(() => callback(null, [{ topic, qos: 0 }]), 0);
+          if (!this.connected || !ws || ws.readyState !== WebSocket.OPEN) {
+            if (callback) callback(new Error('realtime connection is not ready'));
+            return this;
+          }
+          if (callback) {
+            const previous = pendingSubscriptions.get(topic);
+            if (previous) clearTimeout(previous.timer);
+            const timer = setTimeout(() => {
+              pendingSubscriptions.delete(topic);
+              callback(new Error('room subscription acknowledgement timed out'));
+            }, 8000);
+            pendingSubscriptions.set(topic, { callback, timer });
+          }
+          ws.send(JSON.stringify({ type: 'subscribe', topic }));
           return this;
         },
         unsubscribe(topic, callback) {
@@ -2783,9 +2796,23 @@
             publishCompPresence();
             if (!window.__kfPresenceTimer) window.__kfPresenceTimer = setInterval(publishCompPresence, 15000);
             if (!readyCalled && onReady) { readyCalled = true; const cb = onReady; onReady = null; cb(); }
+          } else if (packet.type === 'subscribed' && typeof packet.topic === 'string') {
+            const pending = pendingSubscriptions.get(packet.topic);
+            if (pending) {
+              clearTimeout(pending.timer);
+              pendingSubscriptions.delete(packet.topic);
+              try { pending.callback(null, [{ topic: packet.topic, qos: 0 }]); } catch (_) {}
+            }
           } else if (packet.type === 'message' && typeof packet.topic === 'string') {
             client.emit('message', packet.topic, { toString: () => packet.payload });
           } else if (packet.type === 'error') {
+            const deniedTopic = typeof packet.topic === 'string' ? packet.topic : null;
+            if (deniedTopic && pendingSubscriptions.has(deniedTopic)) {
+              const pending = pendingSubscriptions.get(deniedTopic);
+              clearTimeout(pending.timer);
+              pendingSubscriptions.delete(deniedTopic);
+              try { pending.callback(new Error(packet.message || 'subscription rejected')); } catch (_) {}
+            }
             setNetStatus('مشكلة في تمرير الرسائل', 'waiting');
           }
         });
@@ -2833,7 +2860,17 @@
     }
     function enterOnlineRoom(code, role, onSub) {
       online.role = role; online.roomCode = code; online.roomTopic = `${TOPIC_PREFIX}/room/${code}`; online.shotSeq = 0; online.lastRemoteShotSeq = 0; online.motionSeq = 0; online.lastRemoteSeq = 0; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.matchStarted = false;
-      online.client.subscribe(online.roomTopic, () => { if (onSub) onSub(); });
+      online.client.subscribe(online.roomTopic, (err) => {
+        if (err) {
+          console.warn('Realtime room subscription failed:', err.message);
+          setNetStatus('تعذر دخول غرفة المباراة — أعد المحاولة', 'waiting');
+          triggerToast('تعذر الاتصال بغرفة المباراة. تحقق من الاتصال ثم أعد المحاولة.', '#ff2233', '#fca5a5', 3000);
+          document.getElementById('search-modal').classList.remove('active');
+          cleanupOnline(true);
+          return;
+        }
+        if (onSub) onSub();
+      });
     }
 
     function handleMqttMessage(topic, buf) {
