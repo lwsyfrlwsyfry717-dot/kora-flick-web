@@ -2233,22 +2233,24 @@
       // Host sends compact authoritative motion snapshots; guest blends corrections smoothly.
       if (matchMode === 'online' && online.role === 'host' && phase === 'moving' && online.client && online.connected && online.roomTopic) {
         const now = performance.now();
-        if (now - online.lastStateSentAt >= 80) {
+        if (now - online.lastStateSentAt >= 60) {
           online.lastStateSentAt = now;
-          sendOnline({ type: 'motion_state', phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
+          online.motionSeq = (online.motionSeq || 0) + 1;
+          sendOnline({ type: 'motion_state', seq: online.motionSeq, sentAt: Date.now(), phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
         }
       } else if (matchMode === 'online' && online.role === 'guest' && phase === 'moving' && online.latestRemoteState) {
         const snapshot = online.latestRemoteState;
+        const ageMs = Math.max(0, Math.min(500, performance.now() - online.latestRemoteStateAt));
+        const blend = 1 - Math.exp(-Math.max(0.001, dt) * (ageMs > 220 ? 18 : 12));
         for (const sd of snapshot.discs) {
           const d = discs.find(item => item.id === sd.id);
-          if (!d) continue;
-          const positionBlend = 0.18;
-          const velocityBlend = 0.22;
-          d.x += (sd.x - d.x) * positionBlend;
-          d.y += (sd.y - d.y) * positionBlend;
-          d.vx += (sd.vx - d.vx) * velocityBlend;
-          d.vy += (sd.vy - d.vy) * velocityBlend;
+          if (!d || !Number.isFinite(sd.x) || !Number.isFinite(sd.y) || !Number.isFinite(sd.vx) || !Number.isFinite(sd.vy)) continue;
+          d.x += (sd.x - d.x) * blend;
+          d.y += (sd.y - d.y) * blend;
+          d.vx += (sd.vx - d.vx) * blend;
+          d.vy += (sd.vy - d.vy) * blend;
         }
+        if (ageMs > 650) online.latestRemoteState = null;
       }
     }
 
@@ -2626,7 +2628,7 @@
 
     const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
     const TOPIC_PREFIX = 'rashq_comp_bet_tg_v1';
-    const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle', lastStateSentAt: 0, latestRemoteState: null };
+    const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle', lastStateSentAt: 0, motionSeq: 0, lastRemoteSeq: 0, latestRemoteStateAt: 0, latestRemoteState: null };
 
     function setNetStatus(t, ds) { document.getElementById('net-status').textContent = t; document.getElementById('net-dot').className = 'status-dot' + (ds ? ' ' + ds : ''); }
     function getMyOnlineProfile() { return { id: online.peerId, userId: getTelegramUserId(), name: saveData.name, photoUrl: saveData.photoUrl || '', emoji: saveData.emoji, wins: saveData.wins, points: saveData.points, stake: selectedOnlineStake }; }
@@ -2678,10 +2680,10 @@
       stopSearchWindow();
       stopHeartbeat();
       if (online.client && online.roomTopic && !silent) { sendOnline({ type: 'leave' }); try { online.client.unsubscribe(online.roomTopic); } catch (_) {} }
-      online.role = null; online.roomCode = null; online.roomTopic = null; online.matchStarted = false; online.state = 'idle';
+      online.role = null; online.roomCode = null; online.roomTopic = null; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.lastRemoteSeq = 0; online.matchStarted = false; online.state = 'idle';
     }
     function enterOnlineRoom(code, role, onSub) {
-      online.role = role; online.roomCode = code; online.roomTopic = `${TOPIC_PREFIX}/room/${code}`; online.shotSeq = 0; online.matchStarted = false;
+      online.role = role; online.roomCode = code; online.roomTopic = `${TOPIC_PREFIX}/room/${code}`; online.shotSeq = 0; online.motionSeq = 0; online.lastRemoteSeq = 0; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.matchStarted = false;
       online.client.subscribe(online.roomTopic, () => { if (onSub) onSub(); });
     }
 
@@ -2752,8 +2754,10 @@
       if (topic === online.roomTopic) {
         online.lastOppSeen = Date.now();
         if (msg.type === 'ping') return;
-        if (msg.type === 'motion_state' && online.role === 'guest' && matchMode === 'online' && phase === 'moving' && Array.isArray(msg.discs)) {
+        if (msg.type === 'motion_state' && online.role === 'guest' && matchMode === 'online' && phase === 'moving' && Array.isArray(msg.discs) && Number.isSafeInteger(msg.seq) && msg.seq > online.lastRemoteSeq) {
+          online.lastRemoteSeq = msg.seq;
           online.latestRemoteState = msg;
+          online.latestRemoteStateAt = performance.now();
           return;
         }
         if (msg.type === 'guest_ready' && online.role === 'host') {
@@ -2783,7 +2787,7 @@
         else if (msg.type === 'sync' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           for (const sd of msg.discs) { const d = discs.find(i => i.id === sd.id); if (d) { d.x = sd.x; d.y = sd.y; d.px = sd.x; d.py = sd.y; d.vx = 0; d.vy = 0; } }
-          online.latestRemoteState = null;
+          online.latestRemoteState = null; online.latestRemoteStateAt = 0;
           turn = msg.turn; redGoals = msg.redGoals; greenGoals = msg.greenGoals; if (!goalLock && phase !== 'game_over') phase = 'aiming'; timer = 15; syncHud();
         } else if (msg.type === 'timeout_turn' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) { turn = msg.turn; timer = 15; syncHud(); }
         else if (msg.type === 'emoji' && matchMode === 'online') showEmojiToast(`${opponentProfile.name}: ${msg.emoji}`);
