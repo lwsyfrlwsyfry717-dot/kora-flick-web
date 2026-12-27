@@ -1280,44 +1280,73 @@ app.post("/api/challenge/cancel", async (req, res) => {
 });
 
 async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
-  if (!BOT_TOKEN || !ch) return null;
-  const chatId = ch.chatId || CHAT_ID;
+  if (!BOT_TOKEN || !ch) {
+    console.error("Group announcement skipped:", { hasBotToken: Boolean(BOT_TOKEN), hasChallenge: Boolean(ch) });
+    return null;
+  }
 
-  // First edit the existing group post. This keeps the challenge as one
-  // continuously updated message: request -> accepted/live -> final result.
-  if (ch.messageId) {
+  const preferredChatId = ch.chatId || CHAT_ID;
+  const candidates = [...new Set([preferredChatId, ...GROUP_CHAT_IDS, CHAT_ID].filter(Boolean))];
+  let lastError = "NO_TELEGRAM_RESPONSE";
+
+  // Try editing the existing challenge post first.
+  if (ch.messageId && preferredChatId) {
     const edited = await telegramRequest("editMessageText", {
-      chat_id: chatId,
+      chat_id: preferredChatId,
       message_id: ch.messageId,
       text,
       disable_web_page_preview: true,
       reply_markup: replyMarkup
-    }).catch(() => null);
+    }).catch(err => {
+      lastError = err.message || "EDIT_NETWORK_ERROR";
+      console.error("Telegram editMessageText exception:", { chatId: preferredChatId, messageId: ch.messageId, error: lastError });
+      return null;
+    });
 
     if (edited && edited.ok) return ch.messageId;
-    if (edited && /message is not modified/i.test(String(edited.description || ""))) {
-      return ch.messageId;
+    if (edited && /message is not modified/i.test(String(edited.description || ""))) return ch.messageId;
+    if (edited && edited.description) {
+      lastError = edited.description;
+      console.error("Telegram editMessageText rejected:", { chatId: preferredChatId, messageId: ch.messageId, errorCode: edited.error_code, description: edited.description });
     }
 
-    // If Telegram no longer allows editing the original post, replace it safely.
+    // Do not let a failed delete prevent sending a fresh winner announcement.
     await telegramRequest("deleteMessage", {
-      chat_id: chatId,
+      chat_id: preferredChatId,
       message_id: ch.messageId
-    }).catch(() => null);
+    }).catch(err => {
+      console.error("Telegram old challenge delete exception:", { chatId: preferredChatId, messageId: ch.messageId, error: err.message });
+      return null;
+    });
   }
 
-  const sent = await telegramRequest("sendMessage", {
-    chat_id: chatId,
-    text,
-    disable_web_page_preview: true,
-    reply_markup: replyMarkup
-  }).catch(() => null);
+  // Retry sendMessage against configured group IDs. A stale/wrong stored chat ID
+  // must not block delivery to the currently configured group.
+  for (const chatId of candidates) {
+    const sent = await telegramRequest("sendMessage", {
+      chat_id: chatId,
+      text,
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup
+    }).catch(err => {
+      lastError = err.message || "SEND_NETWORK_ERROR";
+      console.error("Telegram sendMessage exception:", { chatId, error: lastError });
+      return null;
+    });
 
-  if (sent && sent.ok && sent.result && sent.result.message_id) {
-    ch.messageId = sent.result.message_id;
-    ch.chatId = chatId;
-    return sent.result.message_id;
+    if (sent && sent.ok && sent.result && sent.result.message_id) {
+      ch.messageId = sent.result.message_id;
+      ch.chatId = chatId;
+      return sent.result.message_id;
+    }
+    if (sent && sent.description) {
+      lastError = sent.description;
+      console.error("Telegram sendMessage rejected:", { chatId, errorCode: sent.error_code, description: sent.description });
+    }
   }
+
+  ch.lastAnnouncementError = String(lastError).slice(0, 300);
+  console.error("All Telegram group announcement targets failed:", { candidates, error: lastError });
   return null;
 }
 
