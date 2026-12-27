@@ -628,7 +628,6 @@
         </div>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <button class="btn-primary" id="btn-train-again" style="display:none;background:linear-gradient(90deg, #fbbf24, #f59e0b);color:#171005;">تدرب مجدداً ⚽</button>
         <button class="btn-primary" id="btn-play-again">العب مرة أخرى</button>
         <button class="btn-secondary" id="btn-end-hub">العودة للرئيسية</button>
       </div>
@@ -1038,7 +1037,6 @@
       if (profilePoints) profilePoints.textContent = '🪙 ' + (Number(saveData.points) || 0).toLocaleString() + ' نقطة';
       const profileAvatar = document.getElementById('profile-avatar');
       if (profileAvatar) renderAvatarContent(profileAvatar, saveData.photoUrl, saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '⚽'));
-      applyEquippedFrame();
       const ln = document.getElementById('lobby-name'); if (ln) ln.textContent = saveData.name;
       const lp = document.getElementById('lobby-pts'); if (lp) lp.textContent = saveData.points;
       const la = document.getElementById('lobby-avatar'); if (la) renderAvatarContent(la, saveData.photoUrl, saveData.emoji || (saveData.name ? saveData.name.charAt(0) : '🔥'));
@@ -2524,7 +2522,10 @@
         body: JSON.stringify({ initData: tg.initData, name: saveData.name })
       }).then(r => r.json()).then(d => {
         if (d && d.ok && d.user && Number.isFinite(Number(d.user.points))) {
-          saveData.points = Number(d.user.points); persistSave(); publishCompPresence();
+          saveData.points = Number(d.user.points);
+          saveData.cosmeticInventory = Array.isArray(d.user.cosmeticInventory) ? d.user.cosmeticInventory : [];
+          saveData.equippedFrame = d.user.equippedFrame || '';
+          persistSave(); publishCompPresence();
         }
       }).catch(() => {});
     }
@@ -3365,6 +3366,7 @@
       const balance = document.getElementById('shop-balance');
       if (!root || !balance) return;
       balance.textContent = Number(saveData.points) || 0;
+      applyEquippedFrame();
       const inventory = new Set(Array.isArray(saveData.cosmeticInventory) ? saveData.cosmeticInventory : []);
       const equipped = saveData.equippedFrame || '';
       root.innerHTML = SHOP_CATALOG.map(item => {
@@ -3503,12 +3505,6 @@
         openHub('tab-comp');
       }
     });
-    document.getElementById('btn-train-again').addEventListener('click', () => {
-      endModalEl.classList.remove('active');
-      cleanupOnline();
-      isTrainingMode = true;
-      startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
-    });
     document.getElementById('btn-sound').addEventListener('click', e => { e.currentTarget.textContent = SFX.toggle() ? '🔊' : '🔇'; });
     document.getElementById('btn-refresh-bettors').addEventListener('click', () => { ensureMqttConnected(() => { publishCompPresence(); }); renderBettorsTab(); triggerToast('تم تحديث قائمة المراهنين', '#38bdf8', '#bae6fd', 900); });
 
@@ -3550,22 +3546,19 @@
 
     document.getElementById('tile-challenges')?.addEventListener('click', () => openHub('tab-bettors'));
     document.getElementById('tile-leaders')?.addEventListener('click', () => openHub('tab-comp'));
-    document.getElementById('tile-live')?.addEventListener('click', () => openHub('tab-live'));
     document.getElementById('btn-close-invite')?.addEventListener('click', () => document.getElementById('invite-modal').classList.remove('active'));
     document.getElementById('btn-copy-invite')?.addEventListener('click', copyInviteLink);
     function openInviteWindow() { document.getElementById('invite-modal').classList.add('active'); fetchReferralStats(); }
-    document.getElementById('btn-train-match')?.addEventListener('click', () => {
-      cleanupOnline();
-      isTrainingMode = true;
-      startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
-    });
 
     function handleTelegramStartParam() {
       const sp = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(window.location.search).get("startapp");
       if (!sp) return;
       const parts = String(sp).split("_");
       const action = parts[0];
-      if (action !== "accept" && action !== "join" && action !== "watch") return;
+      if (action !== "accept" && action !== "join") {
+        if (action === "watch") triggerToast("المشاهدة غير متاحة؛ هذه اللعبة للمشاركين فقط", "#f59e0b", "#fde68a", 2200);
+        return;
+      }
       const roomCode = String(parts[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
       const stakeFromLink = Number(parts[2]) || 6;
       if (!roomCode) return;
