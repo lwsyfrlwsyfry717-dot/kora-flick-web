@@ -1325,20 +1325,32 @@ async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
 }
 
 async function deleteGroupChallengePost(ch) {
-  if (!ch) return false;
-  const messageId = ch.messageId;
+  if (!ch || !BOT_TOKEN) return false;
+  const messageId = Number(ch.messageId);
   const chatId = ch.chatId || CHAT_ID;
-  if (!messageId || !BOT_TOKEN) {
-    ch.messageId = null;
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || !chatId) {
+    console.error("Challenge group post cannot be deleted: missing chat/message id", { chatId, messageId: ch.messageId });
     return false;
   }
-  const result = await telegramRequest("deleteMessage", {
-    chat_id: chatId,
-    message_id: messageId
-  }).catch(() => null);
-  ch.messageId = null;
-  ch.chatId = chatId;
-  return Boolean(result && result.ok);
+  let lastResult = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    lastResult = await telegramRequest("deleteMessage", { chat_id: chatId, message_id: messageId }).catch((err) => {
+      console.error("Telegram deleteMessage request failed:", err.message);
+      return null;
+    });
+    if (lastResult && lastResult.ok) {
+      ch.messageId = null; ch.chatId = chatId; ch.deletedAt = Date.now();
+      return true;
+    }
+    const description = String(lastResult?.description || "");
+    if (/message to delete not found|message_id_invalid|message can't be deleted/i.test(description)) {
+      ch.messageId = null; ch.chatId = chatId; ch.deletedAt = Date.now();
+      return true;
+    }
+    if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 350 * attempt));
+  }
+  console.error("Challenge group post deletion failed; keeping message id for retry:", { chatId, messageId, description: lastResult?.description || "NO_TELEGRAM_RESPONSE" });
+  return false;
 }
 
 async function awaitCancelMessage(messageId, chatId = CHAT_ID) {
@@ -1450,6 +1462,32 @@ app.post("/api/challenge/start", async (req, res) => {
   }
 });
 
+async function ensureFinalChallengeAnnouncement(ch, roomCode) {
+  if (!BOT_TOKEN || !ch || !ch.winnerId || !ch.loserId) return false;
+  if (ch.finalMessageSentAt && ch.messageId) return true;
+  const winner = db.users[String(ch.winnerId)] || {};
+  const loser = db.users[String(ch.loserId)] || {};
+  const finalText = sanitizeUtf8([
+    `🏆 ${sanitizeName(winner.name || "الفائز")} فاز على ${sanitizeName(loser.name || "الخصم")}!`,
+    "", `💰 الجائزة: ${Number(ch.prize) || 0} نقطة`, "",
+    "🔥 شكراً للمشاركة في كورة فليك!"
+  ].join("\n"));
+  const markup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
+  let messageId = null;
+  for (let attempt = 1; attempt <= 3 && !messageId; attempt++) {
+    messageId = await replaceGroupChallengeMessage(ch, finalText, markup).catch(err => {
+      console.error("Final group announcement attempt failed:", err.message); return null;
+    });
+    if (!messageId && attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+  }
+  if (messageId) {
+    ch.finalMessageSentAt = Date.now(); ch.finalMessageId = messageId; ch.chatId = ch.chatId || CHAT_ID;
+    await saveDb(); return true;
+  }
+  console.error("Final winner announcement could not be delivered", { roomCode, chatId: ch.chatId || CHAT_ID });
+  await saveDb(); return false;
+}
+
 app.post("/api/challenge/finish", async (req, res) => {
   try {
     cleanupChallenges();
@@ -1466,12 +1504,14 @@ app.post("/api/challenge/finish", async (req, res) => {
     const ch = challenges.get(roomCode);
     if (!ch) return res.status(404).json({ ok: false, error: "CHALLENGE_NOT_FOUND" });
     if (ch.status === "finished") {
-      return res.status(200).json({ ok: true, status: "finished", deduplicated: true, prize: ch.prize || 0 });
+      const announcement = await ensureFinalChallengeAnnouncement(ch, roomCode);
+      return res.status(200).json({ ok: true, status: "finished", deduplicated: true, prize: ch.prize || 0, group_message_sent: announcement });
     }
     if (ch.status !== "accepted" || !ch.creatorId || !ch.acceptedById || !ch.startedAt) {
       return res.status(409).json({ ok: false, error: "MATCH_NOT_ACCEPTED" });
     }
     const participants = new Set([Number(ch.creatorId), Number(ch.acceptedById)]);
+    if (callerId !== Number(ch.creatorId)) return res.status(403).json({ ok: false, error: "ONLY_MATCH_HOST_CAN_SETTLE" });
     if (!participants.has(callerId)) return res.status(403).json({ ok: false, error: "CALLER_NOT_IN_MATCH" });
     if (!participants.has(winnerId) || !participants.has(loserId)) {
       return res.status(403).json({ ok: false, error: "PLAYER_NOT_IN_MATCH" });
@@ -1502,17 +1542,9 @@ app.post("/api/challenge/finish", async (req, res) => {
     loser.losses = (Number(loser.losses) || 0) + 1;
     winner.played = (Number(winner.played) || 0) + 1;
     loser.played = (Number(loser.played) || 0) + 1;
-    saveDb();
-
-    const winnerName = sanitizeName(winner.name || body.winnerName || "فائز");
-    const loserName = sanitizeName(loser.name || body.loserName || "خصم");
-    const finalText = sanitizeUtf8([`🏆 ${winnerName} فاز على ${loserName}!`, "", `💰 الجائزة: ${computedPrize} نقطة`, "", "يمكنك أنت أيضاً اللعب والفوز 🔥"].join("\n"));
-    const replyMarkup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
-    if (BOT_TOKEN) {
-      await replaceGroupChallengeMessage(ch, finalText, replyMarkup);
-      await saveDb();
-    }
-    return res.json({ ok: true, status: "finished", prize: computedPrize, winnerId, loserId, winnerPoints: winner.points, loserPoints: loser.points });
+    await saveDb();
+    const groupMessageSent = await ensureFinalChallengeAnnouncement(ch, roomCode);
+    return res.json({ ok: true, status: "finished", prize: computedPrize, winnerId, loserId, winnerPoints: winner.points, loserPoints: loser.points, group_message_sent: groupMessageSent });
   } catch (e) {
     console.error("Challenge finish error:", e.message);
     return res.status(500).json({ ok: false, error: "FINISH_ERROR" });
