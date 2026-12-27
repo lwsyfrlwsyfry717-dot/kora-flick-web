@@ -2734,7 +2734,7 @@
       online.role = null; online.roomCode = null; online.roomTopic = null; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.lastRemoteSeq = 0; online.matchStarted = false; online.state = 'idle';
     }
     function enterOnlineRoom(code, role, onSub) {
-      online.role = role; online.roomCode = code; online.roomTopic = `${TOPIC_PREFIX}/room/${code}`; online.shotSeq = 0; online.motionSeq = 0; online.lastRemoteSeq = 0; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.matchStarted = false;
+      online.role = role; online.roomCode = code; online.roomTopic = `${TOPIC_PREFIX}/room/${code}`; online.shotSeq = 0; online.lastRemoteShotSeq = 0; online.motionSeq = 0; online.lastRemoteSeq = 0; online.latestRemoteState = null; online.latestRemoteStateAt = 0; online.matchStarted = false;
       online.client.subscribe(online.roomTopic, () => { if (onSub) onSub(); });
     }
 
@@ -2827,7 +2827,15 @@
         } else if (msg.type === 'aim' && matchMode === 'online') remoteAimDiscId = msg.discId;
         else if (msg.type === 'shot' && (matchMode === 'online' || (matchMode === 'spectate' && online.role === 'spectator'))) {
           const d = discs.find(i => i.id === msg.discId);
-          if (d && Number.isFinite(msg.vx) && Number.isFinite(msg.vy) && phase !== 'game_over') executeShot(d, msg.vx, msg.vy);
+          const validSeq = Number.isSafeInteger(msg.seq) && msg.seq > 0 && msg.seq > (online.lastRemoteShotSeq || 0);
+          const validTurn = Boolean(d && d.team && d.team === turn);
+          const validMotion = Number.isFinite(msg.vx) && Number.isFinite(msg.vy)
+            && Math.hypot(msg.vx, msg.vy) > 0.01
+            && Math.hypot(msg.vx, msg.vy) <= getMaxSpeed(d) * (d.type === 'ball' ? 1.6 : 1.05);
+          if (d && validSeq && validTurn && validMotion && phase === 'aiming' && !goalLock) {
+            online.lastRemoteShotSeq = msg.seq;
+            executeShot(d, msg.vx, msg.vy);
+          }
         }
         else if (msg.type === 'goal' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
