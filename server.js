@@ -811,7 +811,7 @@ app.post("/webhook", async (req, res) => {
           const groupText = sanitizeUtf8([
             "⚔️ قبول التحدي", `قبل ${safeAcceptorName} تحدي ${safeCreatorName}!`,
             "",
-            "🔴 المباراة جارية الآن...",
+            "⏳ تم قبول التحدي، بانتظار انطلاق المباراة...",
             `💰 مبلغ الرهان: ${stake} نقطة`
           ].join("\n"));
           const groupMarkup = {
@@ -1374,7 +1374,7 @@ app.post("/api/challenge/accept", async (req, res) => {
     const updatedText = sanitizeUtf8([
       "⚔️ قبول التحدي", `قبل ${safeAcceptor} تحدي ${safePlayer}!`,
       "",
-      "🔴 المباراة جارية الآن...",
+      "⏳ تم قبول التحدي، بانتظار انطلاق المباراة...",
       `🪙 الرهان: ${ch.stake} نقطة`
     ].join("\n"));
 
@@ -1396,6 +1396,43 @@ app.post("/api/challenge/accept", async (req, res) => {
     return res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "ACCEPT_ERROR" });
+  }
+});
+
+
+app.post("/api/challenge/start", async (req, res) => {
+  try {
+    cleanupChallenges();
+    const body = req.body || {};
+    const authUser = verifyTelegramInitData(body.initData);
+    if (!authUser) return res.status(401).json({ ok: false, error: "INVALID_TELEGRAM_AUTH" });
+    const roomCode = String(body.roomCode || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    if (!roomCode) return res.status(400).json({ ok: false, error: "BAD_ROOM" });
+    const ch = challenges.get(roomCode);
+    if (!ch) return res.status(404).json({ ok: false, error: "CHALLENGE_NOT_FOUND" });
+    const participants = new Set([Number(ch.creatorId), Number(ch.acceptedById)]);
+    if (ch.status !== "accepted" || !participants.has(Number(authUser.id))) {
+      return res.status(403).json({ ok: false, error: "NOT_ACCEPTED_MATCH_PARTICIPANT" });
+    }
+    if (ch.startedAt) return res.json({ ok: true, status: "started", deduplicated: true });
+    ch.startedAt = Date.now();
+    ch.updatedAt = ch.startedAt;
+    const liveText = sanitizeUtf8([
+      "⚽ المباراة جارية الآن!",
+      "",
+      `👤 اللاعب الأول: ${ch.playerName || "لاعب"}`,
+      `👤 اللاعب الثاني: ${ch.acceptedBy || "الخصم"}`,
+      `🪙 الرهان: ${ch.stake} نقطة`,
+      "",
+      "🔥 تابعوا المواجهة حتى إعلان الفائز!"
+    ].join("\n"));
+    const markup = { inline_keyboard: [[buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)]] };
+    await replaceGroupChallengeMessage(ch, liveText, markup);
+    await saveDb();
+    return res.json({ ok: true, status: "started" });
+  } catch (e) {
+    console.error("Challenge start error:", e.message);
+    return res.status(500).json({ ok: false, error: "START_ERROR" });
   }
 });
 
