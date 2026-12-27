@@ -1538,8 +1538,10 @@ app.post("/api/challenge/finish", async (req, res) => {
     if (callerId !== Number(ch.creatorId) && !isForfeit) {
       return res.status(403).json({ ok: false, error: "ONLY_MATCH_HOST_CAN_SETTLE" });
     }
-    if (isForfeit && callerId !== winnerId && callerId !== loserId) {
-      return res.status(403).json({ ok: false, error: "FORFEIT_REPORTER_NOT_IN_MATCH" });
+    // A non-host may only report their own surrender; the host may report
+    // either participant after detecting the opponent's disconnect.
+    if (isForfeit && callerId !== Number(ch.creatorId) && callerId !== loserId) {
+      return res.status(403).json({ ok: false, error: "FORFEIT_REPORTER_MUST_BE_LOSER" });
     }
     if (!participants.has(winnerId) || !participants.has(loserId) || winnerId === loserId) {
       return res.status(403).json({ ok: false, error: "PLAYER_NOT_IN_MATCH" });
