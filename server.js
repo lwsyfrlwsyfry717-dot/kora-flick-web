@@ -1438,12 +1438,15 @@ app.post("/api/challenge/accept", async (req, res) => {
       ]
     };
 
-    await deleteGroupChallengePost(ch).catch((err) => {
+    // Persist acceptance and answer the player before waiting on Telegram.
+    // A slow/failing deleteMessage must not make a successful match look failed
+    // to the client (which could otherwise retry and collide with an accepted room).
+    await saveDb();
+    res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });
+    void deleteGroupChallengePost(ch).catch((err) => {
       console.error("Group challenge delete failed:", err?.message || err);
     });
-    await saveDb();
-
-    return res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });
+    return;
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "ACCEPT_ERROR" });
   }
