@@ -2717,7 +2717,23 @@
           // MQTT drops room subscriptions after a fresh session; restore the active match room.
           if (online.roomTopic && online.state !== 'idle') {
             client.subscribe(online.roomTopic, (err) => {
-              if (err) setNetStatus('الاتصال عاد — تعذرت مزامنة الغرفة', 'waiting');
+              if (err) {
+                setNetStatus('الاتصال عاد — تعذرت مزامنة الغرفة', 'waiting');
+                return;
+              }
+              if (isReconnect && matchMode === 'online' && phase !== 'game_over') {
+                // Do not treat the time spent offline as an opponent timeout.
+                online.lastOppSeen = Date.now();
+                if (online.role === 'guest') {
+                  sendOnline({ type: 'request_sync' });
+                } else if (online.role === 'host') {
+                  sendOnline({
+                    type: 'sync', turn, redGoals, greenGoals, phase,
+                    discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy }))
+                  });
+                }
+                setNetStatus('عاد الاتصال — تمت مزامنة المباراة', 'online');
+              }
             });
           }
           publishCompPresence();
@@ -2769,7 +2785,7 @@
             p1: getMyOnlineProfile(), p2: opponentProfile, s1: redGoals, s2: greenGoals, sender: online.peerId
           }));
         }
-        if (online.connected && Date.now() - online.lastOppSeen > 28000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم لفترة طويلة!', true); }
+        if (online.connected && navigator.onLine !== false && Date.now() - online.lastOppSeen > 28000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم لفترة طويلة!', true); }
       }, 4000);
     }
     function stopHeartbeat() { if (online.hbTimer) { clearInterval(online.hbTimer); online.hbTimer = null; } }
