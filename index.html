@@ -2230,6 +2230,26 @@
       }
       physicsAccum += dt;
       while (physicsAccum >= FIXED_DT) { stepFixedPhysics(); physicsAccum -= FIXED_DT; if (phase !== 'moving') break; }
+      // Host sends compact authoritative motion snapshots; guest blends corrections smoothly.
+      if (matchMode === 'online' && online.role === 'host' && phase === 'moving' && online.client && online.connected && online.roomTopic) {
+        const now = performance.now();
+        if (now - online.lastStateSentAt >= 80) {
+          online.lastStateSentAt = now;
+          sendOnline({ type: 'motion_state', phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
+        }
+      } else if (matchMode === 'online' && online.role === 'guest' && phase === 'moving' && online.latestRemoteState) {
+        const snapshot = online.latestRemoteState;
+        for (const sd of snapshot.discs) {
+          const d = discs.find(item => item.id === sd.id);
+          if (!d) continue;
+          const positionBlend = 0.18;
+          const velocityBlend = 0.22;
+          d.x += (sd.x - d.x) * positionBlend;
+          d.y += (sd.y - d.y) * positionBlend;
+          d.vx += (sd.vx - d.vx) * velocityBlend;
+          d.vy += (sd.vy - d.vy) * velocityBlend;
+        }
+      }
     }
 
     function drawMysteriousGoalLines() {
@@ -2606,7 +2626,7 @@
 
     const BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
     const TOPIC_PREFIX = 'rashq_comp_bet_tg_v1';
-    const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle' };
+    const online = { client: null, connected: false, peerId: 'P' + Math.random().toString(36).slice(2, 9).toUpperCase(), role: null, roomCode: null, roomTopic: null, lobbyTimer: null, handshakeTimer: null, hbTimer: null, lastOppSeen: 0, matchStarted: false, shotSeq: 0, state: 'idle', lastStateSentAt: 0, latestRemoteState: null };
 
     function setNetStatus(t, ds) { document.getElementById('net-status').textContent = t; document.getElementById('net-dot').className = 'status-dot' + (ds ? ' ' + ds : ''); }
     function getMyOnlineProfile() { return { id: online.peerId, userId: getTelegramUserId(), name: saveData.name, photoUrl: saveData.photoUrl || '', emoji: saveData.emoji, wins: saveData.wins, points: saveData.points, stake: selectedOnlineStake }; }
@@ -2732,6 +2752,10 @@
       if (topic === online.roomTopic) {
         online.lastOppSeen = Date.now();
         if (msg.type === 'ping') return;
+        if (msg.type === 'motion_state' && online.role === 'guest' && matchMode === 'online' && phase === 'moving' && Array.isArray(msg.discs)) {
+          online.latestRemoteState = msg;
+          return;
+        }
         if (msg.type === 'guest_ready' && online.role === 'host') {
           stopSearchWindow();
           const activeStake = msg.stake || currentStake || selectedOnlineStake || 6;
@@ -2759,6 +2783,7 @@
         else if (msg.type === 'sync' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           for (const sd of msg.discs) { const d = discs.find(i => i.id === sd.id); if (d) { d.x = sd.x; d.y = sd.y; d.px = sd.x; d.py = sd.y; d.vx = 0; d.vy = 0; } }
+          online.latestRemoteState = null;
           turn = msg.turn; redGoals = msg.redGoals; greenGoals = msg.greenGoals; if (!goalLock && phase !== 'game_over') phase = 'aiming'; timer = 15; syncHud();
         } else if (msg.type === 'timeout_turn' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) { turn = msg.turn; timer = 15; syncHud(); }
         else if (msg.type === 'emoji' && matchMode === 'online') showEmojiToast(`${opponentProfile.name}: ${msg.emoji}`);
