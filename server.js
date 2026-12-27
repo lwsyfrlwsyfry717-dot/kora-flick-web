@@ -1812,12 +1812,25 @@ function validRealtimeTopic(topic) {
     !topic.includes("+") && !topic.includes("#") &&
     !topic.includes("..");
 }
+function getRealtimeChallenge(roomCode) {
+  if (!/^[A-Z0-9]{4,12}$/.test(String(roomCode))) return null;
+  return challenges.get(String(roomCode)) || null;
+}
 function isAcceptedRoomParticipant(roomCode, userId) {
-  if (!/^[A-Z0-9]{4,12}$/.test(String(roomCode)) || !Number.isSafeInteger(Number(userId))) return false;
-  const challenge = challenges.get(String(roomCode));
-  if (!challenge || !["accepted", "started"].includes(challenge.status)) return false;
+  const challenge = getRealtimeChallenge(roomCode);
   const uid = Number(userId);
-  return uid > 0 && (uid === Number(challenge.creatorId) || uid === Number(challenge.acceptedById));
+  return Boolean(challenge && ["accepted", "started"].includes(challenge.status) &&
+    Number.isSafeInteger(uid) && uid > 0 &&
+    (uid === Number(challenge.creatorId) || uid === Number(challenge.acceptedById)));
+}
+function canSubscribeRealtimeRoom(roomCode, userId) {
+  const challenge = getRealtimeChallenge(roomCode);
+  const uid = Number(userId);
+  if (!challenge || !Number.isSafeInteger(uid) || uid <= 0) return false;
+  if (isAcceptedRoomParticipant(roomCode, uid)) return true;
+  // The creator subscribes while the challenge is open; spectators may watch only after start.
+  return (challenge.status === "open" && uid === Number(challenge.creatorId)) ||
+    (challenge.status === "started" && Boolean(challenge.startedAt));
 }
 function attachRealtime(server) {
   server.on("upgrade", (request, socket, head) => {
@@ -1865,7 +1878,7 @@ function attachRealtime(server) {
         if (parts[0] === "direct" && parts[1] !== ws.peerId) {
           ws.send(JSON.stringify({ type: "error", message: "forbidden topic" })); return;
         }
-        if (parts[0] === "room" && (parts.length !== 2 || !isAcceptedRoomParticipant(parts[1], ws.userId))) {
+        if (parts[0] === "room" && (parts.length !== 2 || !canSubscribeRealtimeRoom(parts[1], ws.userId))) {
           ws.send(JSON.stringify({ type: "error", message: "room access denied" })); return;
         }
         if (packet.type === "subscribe") ws.subscriptions.add(topic);
@@ -1886,7 +1899,14 @@ function attachRealtime(server) {
         } else if (parts[0] === "direct") {
           if (parts.length !== 2 || parts[1] === ws.peerId || body.type !== "match_found" || !/^[A-Z0-9]{4,12}$/.test(String(body.roomCode || ""))) return;
           const target = [...realtimeClients].find((client) => client.isAuthenticated && client.peerId === parts[1] && client.readyState === WebSocket.OPEN);
-          if (!target || !isAcceptedRoomParticipant(body.roomCode, ws.userId) || !isAcceptedRoomParticipant(body.roomCode, target.userId)) {
+          const challenge = getRealtimeChallenge(body.roomCode);
+          const authorizedOpenInvite = challenge && challenge.status === "open" &&
+            Number(challenge.creatorId) === Number(ws.userId) &&
+            Number(target && target.userId) > 0 && Number(target.userId) !== Number(ws.userId);
+          const authorizedAcceptedMatch = target &&
+            isAcceptedRoomParticipant(body.roomCode, ws.userId) &&
+            isAcceptedRoomParticipant(body.roomCode, target.userId);
+          if (!target || (!authorizedOpenInvite && !authorizedAcceptedMatch)) {
             ws.send(JSON.stringify({ type: "error", message: "direct match not authorized" })); return;
           }
         } else if (parts[0] === "room") {
