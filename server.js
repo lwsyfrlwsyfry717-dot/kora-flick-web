@@ -1530,18 +1530,27 @@ app.post("/api/challenge/finish", async (req, res) => {
     }
     const ch = challenges.get(roomCode);
     if (!ch) return res.status(404).json({ ok: false, error: "CHALLENGE_NOT_FOUND" });
-    if (ch.status === "finished") {
-      const announcement = await ensureFinalChallengeAnnouncement(ch, roomCode);
-      return res.status(200).json({ ok: true, status: "finished", deduplicated: true, prize: ch.prize || 0, group_message_sent: announcement });
-    }
-    if (ch.status !== "accepted" || !ch.creatorId || !ch.acceptedById || !ch.startedAt) {
-      return res.status(409).json({ ok: false, error: "MATCH_NOT_ACCEPTED" });
-    }
     const participants = new Set([Number(ch.creatorId), Number(ch.acceptedById)]);
     if (callerId !== Number(ch.creatorId)) return res.status(403).json({ ok: false, error: "ONLY_MATCH_HOST_CAN_SETTLE" });
     if (!participants.has(callerId)) return res.status(403).json({ ok: false, error: "CALLER_NOT_IN_MATCH" });
-    if (!participants.has(winnerId) || !participants.has(loserId)) {
+    if (!participants.has(winnerId) || !participants.has(loserId) || winnerId === loserId) {
       return res.status(403).json({ ok: false, error: "PLAYER_NOT_IN_MATCH" });
+    }
+    if (ch.status === "finished") {
+      if (Number(ch.winnerId) !== winnerId || Number(ch.loserId) !== loserId) {
+        return res.status(409).json({ ok: false, error: "RESULT_ALREADY_SETTLED_DIFFERENTLY" });
+      }
+      const announcement = await ensureFinalChallengeAnnouncement(ch, roomCode);
+      return res.status(200).json({
+        ok: true, status: "finished", deduplicated: true,
+        winnerId: ch.winnerId, loserId: ch.loserId,
+        winnerPoints: db.users[String(ch.winnerId)]?.points,
+        loserPoints: db.users[String(ch.loserId)]?.points,
+        prize: ch.prize || 0, group_message_sent: announcement
+      });
+    }
+    if (ch.status !== "accepted" || !ch.creatorId || !ch.acceptedById || !ch.startedAt) {
+      return res.status(409).json({ ok: false, error: "MATCH_NOT_ACCEPTED" });
     }
     const stake = Number(ch.stake);
     if (!Number.isSafeInteger(stake) || stake <= 0 || !ALLOWED_STAKES.has(stake)) {
