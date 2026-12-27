@@ -1663,6 +1663,13 @@
     }
 
     function startMatch(stake, opp, mode = 'online') {
+      if (mode === 'online' && online.roomCode && tg && tg.initData) {
+        fetch(CHALLENGE_START_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomCode: online.roomCode, initData: tg.initData })
+        }).catch(() => {});
+      }
       if (mode === 'online') {
         if (saveData.points < stake) {
           triggerToast('لا تتوفر معك نقاط', '#ff2233', '#fca5a5', 1400);
@@ -2132,13 +2139,8 @@
       if ((phase === 'moving' || phase === 'goal_pause') && !goalLock) {
         const inT = ball.x > topGoalX + POST_R && ball.x < topGoalX + goalW - POST_R;
         const inB = ball.x > botGoalX + POST_R && ball.x < botGoalX + goalW - POST_R;
-        if (matchMode === 'online' && online.role === 'guest') {
-          // الضيف يعرض الهدف فوراً لتفادي التأخير، والـ Host يرسل النتيجة الرسمية
-          if ((inT && ball.y < goalLineTopY + ball.r * 0.5) || (inB && ball.y > goalLineBotY - ball.r * 0.5)) {
-            triggerToast('هدف!', '#facc15', '#fef08a', 1100);
-            phase = 'goal_pause';
-            pauseEnd = performance.now() + 2600;
-          }
+        if ((matchMode === 'online' && online.role === 'guest') || matchMode === 'spectate') {
+          // الضيف والمشاهد ينتظران قرار المضيف الرسمي لتفادي احتساب هدف محلي مختلف.
           return;
         }
         if (inT && ball.y < goalLineTopY + ball.r * 0.5) handleGoal('red');
@@ -2379,6 +2381,7 @@
     const API_BASE_URL = "https://kora-flick-web.onrender.com";
     const CHALLENGE_API_URL = `${API_BASE_URL}/api/challenge`;
     const CHALLENGE_ACCEPT_URL = `${API_BASE_URL}/api/challenge/accept`;
+    const CHALLENGE_START_URL = `${API_BASE_URL}/api/challenge/start`;
     const CHALLENGE_CANCEL_URL = `${API_BASE_URL}/api/challenge/cancel`;
     const CHALLENGE_FINISH_URL = `${API_BASE_URL}/api/challenge/finish`;
     const USER_SYNC_URL = `${API_BASE_URL}/api/user/sync`;
