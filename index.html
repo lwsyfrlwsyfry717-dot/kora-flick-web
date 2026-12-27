@@ -1707,13 +1707,14 @@
       hubModalEl.classList.remove('active'); document.getElementById('search-modal').classList.remove('active');
       redGoals = 0; greenGoals = 0; turn = 'red'; goalResetStyle = 0;
       updateHudProfiles(); rebuildAllCaches(); setupRound(false);
-      if (mode === 'online' && online.roomCode && tg && tg.initData) {
+      if (mode === 'online' && online.role === 'host' && online.roomCode && tg && tg.initData) {
         fetch(CHALLENGE_START_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ roomCode: online.roomCode, initData: tg.initData })
-        }).then(r => r.json()).then(d => {
-          if (!d || !d.ok) console.warn("Group live announcement failed:", d && d.error);
+        }).then(async r => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) console.warn("Group live announcement failed:", r.status, d.error || "UNKNOWN");
         }).catch(err => console.warn("Group live announcement network error:", err));
       }
       const trainBannerEl = document.getElementById('train-banner');
@@ -1827,7 +1828,7 @@
     }
 
     function notifyChallengeFinish(won, stake, prize) {
-      if (matchMode !== 'online' || !online.roomCode) return Promise.resolve(null);
+      if (matchMode !== 'online' || online.role !== 'host' || !online.roomCode) return Promise.resolve(null);
       const myId = getTelegramUserId();
       const oppId = (opponentProfile && opponentProfile.userId) ? Number(opponentProfile.userId) : null;
       const winnerName = won ? saveData.name : (opponentProfile.name || 'الخصم');
