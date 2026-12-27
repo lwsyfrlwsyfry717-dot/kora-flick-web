@@ -1403,12 +1403,28 @@ app.post("/api/challenge/accept", async (req, res) => {
 
     const ch = challenges.get(roomCode);
     if (!ch) return res.status(404).json({ ok: false, error: "NOT_FOUND" });
-    if (ch.status !== "open") {
-      return res.status(409).json({ ok: false, error: "CHALLENGE_NOT_OPEN", status: ch.status });
-    }
     if (!acceptorId || !Number.isSafeInteger(acceptorId) || acceptorId <= 0) {
       return res.status(400).json({ ok: false, error: "ACCEPTOR_ID_REQUIRED" });
     }
+
+    // Telegram may open the accepted challenge again after the bot has already
+    // accepted it. Make retries safe only for the exact same authenticated user.
+    if (ch.status !== "open") {
+      if (ch.status === "accepted" && Number(ch.acceptedById) === acceptorId) {
+        const watchUrl = `https://t.me/${BOT_USERNAME}?startapp=watch_${roomCode}_${ch.stake}`;
+        return res.json({
+          ok: true,
+          status: "accepted",
+          stake: Number(ch.stake),
+          creatorId: ch.creatorId,
+          acceptedBy: ch.acceptedBy,
+          watchUrl,
+          deduplicated: true
+        });
+      }
+      return res.status(409).json({ ok: false, error: "CHALLENGE_NOT_OPEN", status: ch.status });
+    }
+
     if (ch.creatorId && Number(ch.creatorId) === acceptorId) {
       return res.status(400).json({ ok: false, error: "CANNOT_ACCEPT_OWN_CHALLENGE" });
     }
