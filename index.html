@@ -1833,35 +1833,45 @@
       const oppId = (opponentProfile && opponentProfile.userId) ? Number(opponentProfile.userId) : null;
       const winnerName = won ? saveData.name : (opponentProfile.name || 'الخصم');
       const loserName = won ? (opponentProfile.name || 'الخصم') : saveData.name;
-      return fetch(CHALLENGE_FINISH_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          roomCode: online.roomCode,
-          winnerName,
-          loserName,
-          winnerId: won ? myId : oppId,
-          loserId: won ? oppId : myId,
-          stake,
-          prize,
-          initData: (tg && tg.initData) ? tg.initData : ""
-        })
-      })
-        .then(r => r.json()).then(d => {
-          if (d && d.ok) {
-            const myIdNum = Number(getTelegramUserId());
-            if (myIdNum && Number(d.winnerId) === myIdNum && Number.isFinite(Number(d.winnerPoints))) {
-              saveData.points = Number(d.winnerPoints); persistSave(); publishCompPresence();
-            } else if (myIdNum && Number(d.loserId) === myIdNum && Number.isFinite(Number(d.loserPoints))) {
-              saveData.points = Number(d.loserPoints); persistSave(); publishCompPresence();
-            } else {
-              fetchUserPointsFromServer();
-            }
-          } else if (d && d.deduplicated) {
-            fetchUserPointsFromServer();
-          }
-        })
-        .catch(() => {});
+      const payload = {
+        roomCode: online.roomCode, winnerName, loserName,
+        winnerId: won ? myId : oppId, loserId: won ? oppId : myId,
+        stake, prize, initData: (tg && tg.initData) ? tg.initData : ""
+      };
+      if (!payload.winnerId || !payload.loserId || !payload.initData) {
+        console.error("Challenge finish skipped: missing identity data", {
+          roomCode: payload.roomCode, winnerId: payload.winnerId,
+          loserId: payload.loserId, hasInitData: Boolean(payload.initData)
+        });
+        triggerToast("تعذر تأكيد نتيجة المباراة؛ تحقق من اتصال تيليجرام", "#ff2233", "#fca5a5", 3000);
+        return Promise.resolve(null);
+      }
+      const submitResult = (attempt = 1) => fetch(CHALLENGE_FINISH_URL, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      }).then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data || !data.ok) throw new Error(data.error || "FINISH_REQUEST_FAILED");
+        return data;
+      }).then(d => {
+        if (d.group_message_sent === false) {
+          console.error("Match settled but group announcement failed", { roomCode: payload.roomCode });
+          triggerToast("تم تسجيل النتيجة، لكن تعذر إعلانها في الجروب", "#ffb020", "#fde68a", 3200);
+        }
+        const myIdNum = Number(getTelegramUserId());
+        if (myIdNum && Number(d.winnerId) === myIdNum && Number.isFinite(Number(d.winnerPoints))) {
+          saveData.points = Number(d.winnerPoints); persistSave(); publishCompPresence();
+        } else if (myIdNum && Number(d.loserId) === myIdNum && Number.isFinite(Number(d.loserPoints))) {
+          saveData.points = Number(d.loserPoints); persistSave(); publishCompPresence();
+        } else fetchUserPointsFromServer();
+        return d;
+      }).catch(err => {
+        console.error("Challenge finish request failed", { attempt, roomCode: payload.roomCode, error: err.message });
+        if (attempt < 3) return new Promise(resolve => setTimeout(resolve, 900 * attempt)).then(() => submitResult(attempt + 1));
+        triggerToast("لم نتمكن من تأكيد النتيجة؛ تواصل مع الدعم", "#ff2233", "#fca5a5", 3200);
+        return null;
+      });
+      return submitResult();
     }
 
     function showEndScreen(won, customReason = null) {
@@ -2265,7 +2275,7 @@
       // Host sends compact authoritative motion snapshots; guest blends corrections smoothly.
       if (matchMode === 'online' && online.role === 'host' && phase === 'moving' && online.client && online.connected && online.roomTopic) {
         const now = performance.now();
-        if (now - online.lastStateSentAt >= 60) {
+        if (now - online.lastStateSentAt >= 50) {
           online.lastStateSentAt = now;
           online.motionSeq = (online.motionSeq || 0) + 1;
           sendOnline({ type: 'motion_state', seq: online.motionSeq, sentAt: Date.now(), phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
@@ -2273,7 +2283,7 @@
       } else if (matchMode === 'online' && online.role === 'guest' && phase === 'moving' && online.latestRemoteState) {
         const snapshot = online.latestRemoteState;
         const ageMs = Math.max(0, Math.min(500, performance.now() - online.latestRemoteStateAt));
-        const blend = 1 - Math.exp(-Math.max(0.001, dt) * (ageMs > 220 ? 18 : 12));
+        const blend = 1 - Math.exp(-Math.max(0.001, dt) * (ageMs > 220 ? 14 : 9));
         for (const sd of snapshot.discs) {
           const d = discs.find(item => item.id === sd.id);
           if (!d || !Number.isFinite(sd.x) || !Number.isFinite(sd.y) || !Number.isFinite(sd.vx) || !Number.isFinite(sd.vy)) continue;
