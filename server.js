@@ -1903,13 +1903,31 @@ function attachRealtime(server) {
         const parts = topic.slice(MQTT_TOPIC_PREFIX.length + 1).split("/");
         if (parts[0] === "lobby") {
           if (parts.length !== 1 || (body.id && String(body.id) !== ws.peerId)) return;
+          if (body.type === "seek") {
+            const seekRoomCode = String(body.roomCode || "").toUpperCase();
+            const seekChallenge = getRealtimeChallenge(seekRoomCode);
+            const seekStake = Number(body.stake);
+            if (!seekChallenge || seekChallenge.status !== "open" ||
+                Number(seekChallenge.creatorId) !== Number(ws.userId) ||
+                !Number.isSafeInteger(seekStake) || seekStake !== Number(seekChallenge.stake) ||
+                !ALLOWED_STAKES.has(seekStake)) {
+              ws.send(JSON.stringify({ type: "error", message: "invalid matchmaking presence" }));
+              return;
+            }
+            ws.seekPresence = { roomCode: seekRoomCode, stake: seekStake, updatedAt: Date.now() };
+          }
         } else if (parts[0] === "direct") {
           if (parts.length !== 2 || parts[1] === ws.peerId || body.type !== "match_found" || !/^[A-Z0-9]{4,12}$/.test(String(body.roomCode || ""))) return;
           const target = [...realtimeClients].find((client) => client.isAuthenticated && client.peerId === parts[1] && client.readyState === WebSocket.OPEN);
           const challenge = getRealtimeChallenge(body.roomCode);
+          const targetSeek = target && target.seekPresence;
           const authorizedOpenInvite = challenge && challenge.status === "open" &&
             Number(challenge.creatorId) === Number(ws.userId) &&
-            Number(target && target.userId) > 0 && Number(target.userId) !== Number(ws.userId);
+            Number(target && target.userId) > 0 && Number(target.userId) !== Number(ws.userId) &&
+            targetSeek && Date.now() - Number(targetSeek.updatedAt) <= 5000 &&
+            Number(targetSeek.stake) === Number(challenge.stake) &&
+            Number(body.stake) === Number(challenge.stake) &&
+            /^[A-Z0-9]{4,12}$/.test(String(targetSeek.roomCode || ""));
           const authorizedAcceptedMatch = target &&
             isAcceptedRoomParticipant(body.roomCode, ws.userId) &&
             isAcceptedRoomParticipant(body.roomCode, target.userId);
