@@ -826,9 +826,9 @@ app.post("/webhook", async (req, res) => {
             text: `✅ تم قبول التحدي بنجاح!\n🪙 رصيدك الحالي: ${user.points} نقطة (لن تُخصم النقاط إلا عند الخسارة أو الخروج بعد قبول الخصم)\n\nاستعد للمباراة ⚽`,
             reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
           }).catch(() => null);
-          const groupUpdatePromise = replaceGroupChallengeMessage(ch, groupText, groupMarkup)
-            .then(() => { saveDb(); })
-            .catch(() => null);
+          const groupUpdatePromise = deleteGroupChallengePost(ch)
+            .then(() => saveDb())
+            .catch((err) => { console.error("Delete accepted challenge post failed:", err?.message || err); return null; });
           await Promise.all([replyPromise, groupUpdatePromise]);
           return res.sendStatus(200);
         }
@@ -1324,6 +1324,23 @@ async function replaceGroupChallengeMessage(ch, text, replyMarkup) {
   return null;
 }
 
+async function deleteGroupChallengePost(ch) {
+  if (!ch) return false;
+  const messageId = ch.messageId;
+  const chatId = ch.chatId || CHAT_ID;
+  if (!messageId || !BOT_TOKEN) {
+    ch.messageId = null;
+    return false;
+  }
+  const result = await telegramRequest("deleteMessage", {
+    chat_id: chatId,
+    message_id: messageId
+  }).catch(() => null);
+  ch.messageId = null;
+  ch.chatId = chatId;
+  return Boolean(result && result.ok);
+}
+
 async function awaitCancelMessage(messageId, chatId = CHAT_ID) {
   if (!BOT_TOKEN || !messageId) {
     return { ok: false, description: "NO_BOT_TOKEN_OR_MESSAGE_ID" };
@@ -1385,13 +1402,10 @@ app.post("/api/challenge/accept", async (req, res) => {
       ]
     };
 
-    saveDb();
-    if (BOT_TOKEN) {
-      await replaceGroupChallengeMessage(ch, updatedText, acceptMarkup).catch((err) => {
-        console.error("Group accept message failed:", err?.message || err);
-      });
-      saveDb();
-    }
+    await deleteGroupChallengePost(ch).catch((err) => {
+      console.error("Group challenge delete failed:", err?.message || err);
+    });
+    await saveDb();
 
     return res.json({ ok: true, status: "accepted", stake: Number(ch.stake), creatorId: ch.creatorId, acceptedBy: acceptorName, watchUrl });
   } catch (e) {
@@ -1454,7 +1468,7 @@ app.post("/api/challenge/finish", async (req, res) => {
     if (ch.status === "finished") {
       return res.status(200).json({ ok: true, status: "finished", deduplicated: true, prize: ch.prize || 0 });
     }
-    if (ch.status !== "accepted" || !ch.creatorId || !ch.acceptedById) {
+    if (ch.status !== "accepted" || !ch.creatorId || !ch.acceptedById || !ch.startedAt) {
       return res.status(409).json({ ok: false, error: "MATCH_NOT_ACCEPTED" });
     }
     const participants = new Set([Number(ch.creatorId), Number(ch.acceptedById)]);
