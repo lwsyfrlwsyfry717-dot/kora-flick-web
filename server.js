@@ -1440,27 +1440,51 @@ app.post("/api/challenge/start", async (req, res) => {
     if (ch.status !== "accepted" || !participants.has(Number(authUser.id))) {
       return res.status(403).json({ ok: false, error: "NOT_ACCEPTED_MATCH_PARTICIPANT" });
     }
-    if (ch.startedAt) return res.json({ ok: true, status: "started", deduplicated: true });
+    if (ch.startedAt) {
+      const liveSent = await ensureLiveChallengeAnnouncement(ch, roomCode);
+      return res.status(liveSent ? 200 : 503).json({ ok: liveSent, status: "started", deduplicated: true, group_message_sent: liveSent });
+    }
     ch.startedAt = Date.now();
     ch.updatedAt = ch.startedAt;
-    const liveText = sanitizeUtf8([
-      "⚽ المباراة جارية الآن!",
-      "",
-      `👤 اللاعب الأول: ${ch.playerName || "لاعب"}`,
-      `👤 اللاعب الثاني: ${ch.acceptedBy || "الخصم"}`,
-      `🪙 الرهان: ${ch.stake} نقطة`,
-      "",
-      "🔥 تابعوا المواجهة حتى إعلان الفائز!"
-    ].join("\n"));
-    const markup = { inline_keyboard: [[buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)]] };
-    await replaceGroupChallengeMessage(ch, liveText, markup);
     await saveDb();
-    return res.json({ ok: true, status: "started" });
+    const liveSent = await ensureLiveChallengeAnnouncement(ch, roomCode);
+    if (!liveSent) return res.status(503).json({ ok: false, error: "LIVE_ANNOUNCEMENT_FAILED" });
+    return res.json({ ok: true, status: "started", group_message_sent: true });
+
   } catch (e) {
     console.error("Challenge start error:", e.message);
     return res.status(500).json({ ok: false, error: "START_ERROR" });
   }
 });
+
+async function ensureLiveChallengeAnnouncement(ch, roomCode) {
+  if (!BOT_TOKEN || !ch) return false;
+  if (ch.liveMessageSentAt && ch.messageId) return true;
+  if (ch.messageId) {
+    const deleted = await deleteGroupChallengePost(ch);
+    if (!deleted) return false;
+  }
+  const liveText = sanitizeUtf8([
+    "⚽ المباراة المباشرة الآن!",
+    "",
+    `👤 اللاعب الأول: ${ch.playerName || "لاعب"}`,
+    `👤 اللاعب الثاني: ${ch.acceptedBy || "الخصم"}`,
+    `🪙 الرهان: ${ch.stake} نقطة`,
+    "",
+    "🔥 تابعوا المواجهة مباشرة!"
+  ].join("\n"));
+  const markup = { inline_keyboard: [[buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${ch.stake}`)]] };
+  let messageId = null;
+  for (let attempt = 1; attempt <= 3 && !messageId; attempt++) {
+    messageId = await replaceGroupChallengeMessage(ch, liveText, markup).catch(err => {
+      console.error("Live group announcement attempt failed:", err.message); return null;
+    });
+    if (!messageId && attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+  }
+  if (!messageId) return false;
+  ch.liveMessageSentAt = Date.now(); ch.liveMessageId = messageId;
+  await saveDb(); return true;
+}
 
 async function ensureFinalChallengeAnnouncement(ch, roomCode) {
   if (!BOT_TOKEN || !ch || !ch.winnerId || !ch.loserId) return false;
