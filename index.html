@@ -1827,8 +1827,8 @@
       }, 45);
     }
 
-    function notifyChallengeFinish(won, stake, prize) {
-      if (matchMode !== 'online' || online.role !== 'host' || !online.roomCode) return Promise.resolve(null);
+    function notifyChallengeFinish(won, stake, prize, isForfeit = false) {
+      if (matchMode !== 'online' || (!isForfeit && online.role !== 'host') || !online.roomCode) return Promise.resolve(null);
       const myId = getTelegramUserId();
       const oppId = (opponentProfile && opponentProfile.userId) ? Number(opponentProfile.userId) : null;
       const winnerName = won ? saveData.name : (opponentProfile.name || 'الخصم');
@@ -1836,7 +1836,8 @@
       const payload = {
         roomCode: online.roomCode, winnerName, loserName,
         winnerId: won ? myId : oppId, loserId: won ? oppId : myId,
-        stake, prize, initData: (tg && tg.initData) ? tg.initData : ""
+        stake, prize, forfeit: Boolean(isForfeit),
+        initData: (tg && tg.initData) ? tg.initData : ""
       };
       if (!payload.winnerId || !payload.loserId || !payload.initData) {
         console.error("Challenge finish skipped: missing identity data", {
@@ -1874,7 +1875,7 @@
       return submitResult();
     }
 
-    function showEndScreen(won, customReason = null) {
+    function showEndScreen(won, customReason = null, isForfeit = false) {
       document.body.classList.remove('match-running');
       phase = 'game_over'; syncHud(); SFX.goal(won);
       const myScore = isFlippedView() ? greenGoals : redGoals, oppScore = isFlippedView() ? redGoals : greenGoals;
@@ -1923,7 +1924,7 @@
         endDescEl.textContent = (customReason || `فاز ${opponentProfile.name} وحصل على ${prize} نقطة.`);
       }
       persistSave();
-      notifyChallengeFinish(won, currentStake, prize);
+      notifyChallengeFinish(won, currentStake, prize, isForfeit);
       updateHudProfiles();
       renderAllHub();
       animatePointsTransfer(won, currentStake, myStartPts, oppStartPts);
@@ -2721,7 +2722,7 @@
             p1: getMyOnlineProfile(), p2: opponentProfile, s1: redGoals, s2: greenGoals, sender: online.peerId
           }));
         }
-        if (online.connected && Date.now() - online.lastOppSeen > 28000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم لفترة طويلة!'); }
+        if (online.connected && Date.now() - online.lastOppSeen > 28000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم لفترة طويلة!', true); }
       }, 4000);
     }
     function stopHeartbeat() { if (online.hbTimer) { clearInterval(online.hbTimer); online.hbTimer = null; } }
@@ -2868,8 +2869,8 @@
           triggerToast('رفض الخصم إعادة المباراة، جاري البحث عن خصم جديد...', '#facc15', '#fef08a', 1600);
           document.getElementById('btn-play-again')?.click();
         }
-        else if (msg.type === 'leave' && matchMode === 'online' && phase !== 'game_over') { stopHeartbeat(); showEndScreen(true, 'انسحب الخصم من المباراة!'); }
-        else if (msg.type === 'forfeit_timeout' && matchMode === 'online' && phase !== 'game_over') { stopHeartbeat(); const won = msg.slowTeam !== myTeam(); showEndScreen(won, won ? 'خصمك لم يضرب 3 أدوار بسبب بطء الإنترنت، تم احتساب النقاط لك!' : 'لم تضرب 3 أدوار بسبب بطء الإنترنت، ذهبت النقاط لخصمك.'); }
+        else if (msg.type === 'leave' && matchMode === 'online' && phase !== 'game_over') { stopHeartbeat(); showEndScreen(true, 'انسحب الخصم من المباراة!', true); }
+        else if (msg.type === 'forfeit_timeout' && matchMode === 'online' && phase !== 'game_over') { stopHeartbeat(); const won = msg.slowTeam !== myTeam(); showEndScreen(won, won ? 'خصمك لم يضرب 3 أدوار بسبب بطء الإنترنت، تم احتساب النقاط لك!' : 'لم تضرب 3 أدوار بسبب بطء الإنترنت، ذهبت النقاط لخصمك.', true); }
       }
     }
 
@@ -3447,7 +3448,7 @@
       triggerToast(notice, '#ff2233', '#fca5a5', 2200);
       if (matchMode === 'online') {
         // أرسل تسوية الانسحاب قبل تنظيف رمز الغرفة؛ وإلا لن يصل طلب الخصم للخادم.
-        showEndScreen(false, notice);
+        showEndScreen(false, notice, true);
         cleanupOnline(false);
       } else {
         openHub('tab-bet');
@@ -3581,7 +3582,7 @@
           kfOfflineForfeitTriggered = true;
           stopHeartbeat();
           const msg = 'استمر انقطاع الإنترنت 30 ثانية، تم احتساب النقاط للخصم.';
-          showEndScreen(false, msg);
+          showEndScreen(false, msg, true);
         }
       } else if (kfOfflineSince) {
         onInternetRestored();
