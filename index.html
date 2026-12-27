@@ -2736,8 +2736,10 @@
       };
       let ws = null;
       let attempt = 0;
+      let hasConnected = false;
       const connect = () => {
         if (manuallyClosed) return;
+        const wasConnected = hasConnected;
         const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
         ws = new WebSocket(scheme + '//' + location.host + '/realtime');
         ws.addEventListener('open', () => {
@@ -2749,8 +2751,25 @@
             attempt = 0;
             client.connected = true;
             online.connected = true;
-            setNetStatus('متصل بالخادم الآمن', 'online');
+            hasConnected = true;
+            setNetStatus(wasConnected ? 'عاد الاتصال الآمن' : 'متصل بالخادم الآمن', 'online');
             client.emit('connect');
+            client.subscribe(`${TOPIC_PREFIX}/direct/${online.peerId}`);
+            client.subscribe(`${TOPIC_PREFIX}/lobby`);
+            if (online.roomTopic && online.state !== 'idle') {
+              client.subscribe(online.roomTopic);
+              if (wasConnected && matchMode === 'online' && phase !== 'game_over') {
+                online.lastOppSeen = Date.now();
+                if (online.role === 'guest') sendOnline({ type: 'request_sync' });
+                else if (online.role === 'host') sendOnline({
+                  type: 'sync', turn, redGoals, greenGoals, phase,
+                  discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy }))
+                });
+                setNetStatus('عاد الاتصال — تمت استعادة المزامنة', 'online');
+              }
+            }
+            publishCompPresence();
+            if (!window.__kfPresenceTimer) window.__kfPresenceTimer = setInterval(publishCompPresence, 15000);
             if (!readyCalled && onReady) { readyCalled = true; const cb = onReady; onReady = null; cb(); }
           } else if (packet.type === 'message' && typeof packet.topic === 'string') {
             client.emit('message', packet.topic, { toString: () => packet.payload });
@@ -2773,6 +2792,7 @@
         });
       };
       online.client = client;
+      client.on('message', handleMqttMessage);
       connect();
     }
 
