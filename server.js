@@ -1930,10 +1930,10 @@ function attachRealtime(server) {
         if (!validRealtimeTopic(topic)) return;
         const parts = topic.slice(MQTT_TOPIC_PREFIX.length + 1).split("/");
         if (parts[0] === "direct" && parts[1] !== ws.peerId) {
-          ws.send(JSON.stringify({ type: "error", message: "forbidden topic" })); return;
+          ws.send(JSON.stringify({ type: "error", topic, message: "forbidden topic" })); return;
         }
         if (parts[0] === "room" && (parts.length !== 2 || !canSubscribeRealtimeRoom(parts[1], ws.userId))) {
-          ws.send(JSON.stringify({ type: "error", message: "room access denied" })); return;
+          ws.send(JSON.stringify({ type: "error", topic, message: "room access denied" })); return;
         }
         if (packet.type === "subscribe") ws.subscriptions.add(topic);
         else ws.subscriptions.delete(topic);
