@@ -1812,6 +1812,13 @@ function validRealtimeTopic(topic) {
     !topic.includes("+") && !topic.includes("#") &&
     !topic.includes("..");
 }
+function isAcceptedRoomParticipant(roomCode, userId) {
+  if (!/^[A-Z0-9]{4,12}$/.test(String(roomCode)) || !Number.isSafeInteger(Number(userId))) return false;
+  const challenge = challenges.get(String(roomCode));
+  if (!challenge || !["accepted", "started"].includes(challenge.status)) return false;
+  const uid = Number(userId);
+  return uid > 0 && (uid === Number(challenge.creatorId) || uid === Number(challenge.acceptedById));
+}
 function attachRealtime(server) {
   server.on("upgrade", (request, socket, head) => {
     let pathname = "";
@@ -1854,6 +1861,14 @@ function attachRealtime(server) {
       if (packet.type === "subscribe" || packet.type === "unsubscribe") {
         const topic = packet.topic;
         if (!validRealtimeTopic(topic)) return;
+        const directTopic = `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`;
+        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== directTopic) {
+          ws.send(JSON.stringify({ type: "error", message: "forbidden topic" }));
+          return;
+        }
+        const roomMatch = topic.match(new RegExp("^" + MQTT_TOPIC_PREFIX.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      if (packet.type === "subscribe" || packet.type === "unsubscribe") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic)) return;
         if (packet.type === "subscribe") ws.subscriptions.add(topic);
         else ws.subscriptions.delete(topic);
         if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
@@ -1867,6 +1882,58 @@ function attachRealtime(server) {
         if (body && body.sender !== undefined && String(body.sender) !== ws.peerId) return;
         if (topic === `${MQTT_TOPIC_PREFIX}/lobby` && body && body.id && String(body.id) !== ws.peerId) return;
         if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
+        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
+        brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
+          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
+        });
+      }") + "/room/([A-Z0-9]{4,12})$"));
+        if (topic.includes("/room/") && (!roomMatch || !isAcceptedRoomParticipant(roomMatch[1], ws.userId))) {
+          ws.send(JSON.stringify({ type: "error", message: "room access denied" }));
+          return;
+        }
+        if (packet.type === "subscribe") ws.subscriptions.add(topic);
+        else ws.subscriptions.delete(topic);
+        if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
+        return;
+      }
+      if (packet.type === "publish") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic) || typeof packet.payload !== "string" || packet.payload.length > 12000) return;
+        let body;
+        try { body = JSON.parse(packet.payload); } catch (_) { return; }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return;
+        if (body.sender !== undefined && String(body.sender) !== ws.peerId) return;
+        if (topic === `${MQTT_TOPIC_PREFIX}/lobby`) {
+          if (body.id && String(body.id) !== ws.peerId) return;
+        } else if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`)) {
+          if (topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
+        } else {
+          const roomMatch = topic.match(new RegExp("^" + MQTT_TOPIC_PREFIX.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\      if (packet.type === "subscribe" || packet.type === "unsubscribe") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic)) return;
+        if (packet.type === "subscribe") ws.subscriptions.add(topic);
+        else ws.subscriptions.delete(topic);
+        if (packet.type === "subscribe") ws.send(JSON.stringify({ type: "subscribed", topic }));
+        return;
+      }
+      if (packet.type === "publish") {
+        const topic = packet.topic;
+        if (!validRealtimeTopic(topic) || typeof packet.payload !== "string" || packet.payload.length > 12000) return;
+        let body;
+        try { body = JSON.parse(packet.payload); } catch (_) { return; }
+        if (body && body.sender !== undefined && String(body.sender) !== ws.peerId) return;
+        if (topic === `${MQTT_TOPIC_PREFIX}/lobby` && body && body.id && String(body.id) !== ws.peerId) return;
+        if (topic.startsWith(`${MQTT_TOPIC_PREFIX}/direct/`) && topic !== `${MQTT_TOPIC_PREFIX}/direct/${ws.peerId}`) return;
+        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
+        brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
+          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
+        });
+      }") + "/room/([A-Z0-9]{4,12})$"));
+          if (!roomMatch || !isAcceptedRoomParticipant(roomMatch[1], ws.userId)) {
+            ws.send(JSON.stringify({ type: "error", message: "room access denied" }));
+            return;
+          }
+        }
         if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
         brokerClient.publish(topic, packet.payload, { qos: 0, retain: false }, (err) => {
           if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
