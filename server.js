@@ -447,7 +447,7 @@ async function syncGroupBoard(targetChatId) {
   const text = buildGroupBoardText();
   const markup = {
     inline_keyboard: [
-      [buildGameLaunchButton("🎮 دخول البوت واللعبة", "play")],
+      [buildGroupLaunchButton("🎮 دخول البوت واللعبة", "play")],
       [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
     ]
   };
@@ -812,7 +812,7 @@ app.post("/webhook", async (req, res) => {
           const replyTask = telegramRequest("sendMessage", {
             chat_id: chatId,
             text: `✅ تم قبول التحدي بنجاح!\n🪙 رصيدك الحالي: ${user.points} نقطة (لن تُخصم النقاط إلا عند الخسارة أو الخروج بعد قبول الخصم)\n\nاستعد للمباراة ⚽`,
-            reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
+            reply_markup: { inline_keyboard: [[buildGroupLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
           }).catch((err) => {
             console.error("Accept confirmation message failed:", err?.message || err);
             return null;
@@ -854,7 +854,7 @@ app.post("/webhook", async (req, res) => {
               text: joinCardText,
               reply_markup: {
                 inline_keyboard: [
-                  [buildGameLaunchButton("⚔️ الدخول للتحدي الآن", `join_${roomCode}_${ch.stake || stake}`)],
+                  [buildGroupLaunchButton("⚔️ الدخول للتحدي الآن", `join_${roomCode}_${ch.stake || stake}`)],
                   [{ text: "🏠 القائمة الرئيسية", callback_data: "refresh_me" }]
                 ]
               }
@@ -876,7 +876,7 @@ app.post("/webhook", async (req, res) => {
               text: joinCardText,
               reply_markup: {
                 inline_keyboard: [
-                  [buildGameLaunchButton("⚔️ الدخول للتحدي الآن", `join_${roomCode}_${ch.stake || stake}`)],
+                  [buildGroupLaunchButton("⚔️ الدخول للتحدي الآن", `join_${roomCode}_${ch.stake || stake}`)],
                   [{ text: "🏠 القائمة الرئيسية", callback_data: "refresh_me" }]
                 ]
               }
@@ -1522,7 +1522,7 @@ async function ensureFinalChallengeAnnouncement(ch, roomCode) {
     "", `💰 الجائزة: ${Number(ch.prize) || 0} نقطة`, "",
     "🔥 شكراً للمشاركة في كورة فليك!"
   ].join("\n"));
-  const markup = { inline_keyboard: [[buildGameLaunchButton("🎮 العب الآن", "play")]] };
+  const markup = { inline_keyboard: [[buildGroupLaunchButton("🎮 العب الآن", "play")]] };
   let messageId = null;
   for (let attempt = 1; attempt <= 3 && !messageId; attempt++) {
     messageId = await replaceGroupChallengeMessage(ch, finalText, markup).catch(err => {
