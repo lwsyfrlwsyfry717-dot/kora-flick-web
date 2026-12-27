@@ -518,6 +518,33 @@
       border: 1px solid rgba(45,212,191,.24);
       background: linear-gradient(145deg, rgba(24,43,64,.98), rgba(12,22,39,.98));
     }
+
+    /* Kora Flick UI polish: clearer touch targets and premium panel surfaces */
+    button, .btn, [role="button"] {
+      font-family: inherit;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform .16s ease, filter .16s ease, box-shadow .16s ease, border-color .16s ease;
+    }
+    button:not(:disabled):active, .btn:active, [role="button"]:active {
+      transform: translateY(1px) scale(.975);
+      filter: brightness(1.12);
+    }
+    button:focus-visible, .btn:focus-visible { outline: 2px solid rgba(45,212,191,.9); outline-offset: 3px; }
+    button:disabled { opacity: .48; cursor: not-allowed; filter: saturate(.55); }
+    .icon-circle {
+      min-width: 36px; min-height: 36px; border-radius: 13px;
+      border: 1px solid rgba(94,234,212,.28);
+      background: linear-gradient(145deg, rgba(25,48,70,.98), rgba(10,20,36,.98));
+      box-shadow: 0 5px 14px rgba(0,0,0,.28), inset 0 1px rgba(255,255,255,.08);
+    }
+    .modal, .modal-content, .panel, .hub-card, .tab-content { border-color: rgba(148,163,184,.2); }
+    .modal-content, .panel, .hub-card {
+      box-shadow: 0 18px 48px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.055);
+      backdrop-filter: blur(16px);
+    }
+    .score-pill, .points-pill, .bet-card, .online-card {
+      box-shadow: 0 7px 20px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.06);
+    }
   </style>
 </head>
 <body>
@@ -1663,13 +1690,6 @@
     }
 
     function startMatch(stake, opp, mode = 'online') {
-      if (mode === 'online' && online.roomCode && tg && tg.initData) {
-        fetch(CHALLENGE_START_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ roomCode: online.roomCode, initData: tg.initData })
-        }).catch(() => {});
-      }
       if (mode === 'online') {
         if (saveData.points < stake) {
           triggerToast('لا تتوفر معك نقاط', '#ff2233', '#fca5a5', 1400);
@@ -1687,6 +1707,15 @@
       hubModalEl.classList.remove('active'); document.getElementById('search-modal').classList.remove('active');
       redGoals = 0; greenGoals = 0; turn = 'red'; goalResetStyle = 0;
       updateHudProfiles(); rebuildAllCaches(); setupRound(false);
+      if (mode === 'online' && online.roomCode && tg && tg.initData) {
+        fetch(CHALLENGE_START_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomCode: online.roomCode, initData: tg.initData })
+        }).then(r => r.json()).then(d => {
+          if (!d || !d.ok) console.warn("Group live announcement failed:", d && d.error);
+        }).catch(err => console.warn("Group live announcement network error:", err));
+      }
       const trainBannerEl = document.getElementById('train-banner');
       if (isTrainingMode) {
         if (trainBannerEl) { trainBannerEl.classList.add('show'); setTimeout(() => trainBannerEl.classList.remove('show'), 2800); }
@@ -2673,7 +2702,7 @@
             p1: getMyOnlineProfile(), p2: opponentProfile, s1: redGoals, s2: greenGoals, sender: online.peerId
           }));
         }
-        if (Date.now() - online.lastOppSeen > 16000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم!'); }
+        if (online.connected && Date.now() - online.lastOppSeen > 28000) { stopHeartbeat(); showEndScreen(true, 'انقطع اتصال الخصم لفترة طويلة!'); }
       }, 4000);
     }
     function stopHeartbeat() { if (online.hbTimer) { clearInterval(online.hbTimer); online.hbTimer = null; } }
@@ -2773,7 +2802,10 @@
           if (online.handshakeTimer) { clearInterval(online.handshakeTimer); online.handshakeTimer = null; }
           if (!online.matchStarted) { online.matchStarted = true; online.state = 'playing'; showMatchFoundCountdown(msg.profile, () => { startMatch(msg.stake || currentStake, msg.profile, 'online'); startHeartbeat(); }); }
         } else if (msg.type === 'aim' && matchMode === 'online') remoteAimDiscId = msg.discId;
-        else if (msg.type === 'shot' && (matchMode === 'online' || (matchMode === 'spectate' && online.role === 'spectator'))) { const d = discs.find(i => i.id === msg.discId); if (d) executeShot(d, msg.vx, msg.vy); }
+        else if (msg.type === 'shot' && (matchMode === 'online' || (matchMode === 'spectate' && online.role === 'spectator'))) {
+          const d = discs.find(i => i.id === msg.discId);
+          if (d && Number.isFinite(msg.vx) && Number.isFinite(msg.vy) && phase !== 'game_over') executeShot(d, msg.vx, msg.vy);
+        }
         else if (msg.type === 'goal' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
           goalLock = false;
@@ -2789,7 +2821,14 @@
         }
         else if (msg.type === 'sync' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) {
           if (window.__guestSyncWaitTimer) { clearTimeout(window.__guestSyncWaitTimer); window.__guestSyncWaitTimer = null; }
-          for (const sd of msg.discs) { const d = discs.find(i => i.id === sd.id); if (d) { d.x = sd.x; d.y = sd.y; d.px = sd.x; d.py = sd.y; d.vx = 0; d.vy = 0; } }
+          if (Array.isArray(msg.discs)) for (const sd of msg.discs) {
+            const d = discs.find(i => i.id === sd.id);
+            if (d && Number.isFinite(sd.x) && Number.isFinite(sd.y)) {
+              d.x = sd.x; d.y = sd.y; d.px = sd.x; d.py = sd.y;
+              d.vx = Number.isFinite(sd.vx) ? sd.vx : 0;
+              d.vy = Number.isFinite(sd.vy) ? sd.vy : 0;
+            }
+          }
           online.latestRemoteState = null; online.latestRemoteStateAt = 0;
           turn = msg.turn; redGoals = msg.redGoals; greenGoals = msg.greenGoals; if (!goalLock && phase !== 'game_over') phase = 'aiming'; timer = 15; syncHud();
         } else if (msg.type === 'timeout_turn' && ((matchMode === 'online' && online.role === 'guest') || (matchMode === 'spectate' && online.role === 'spectator'))) { turn = msg.turn; timer = 15; syncHud(); }
