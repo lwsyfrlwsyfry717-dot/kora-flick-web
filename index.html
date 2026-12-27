@@ -2246,16 +2246,19 @@
       }
       if (phase === 'game_over') return;
       if (phase === 'goal_pause') {
-        physicsAccum += dt; while (physicsAccum >= FIXED_DT) { stepFixedPhysics(); physicsAccum -= FIXED_DT; }
-        if (performance.now() >= pauseEnd) {
-          if (matchMode !== 'online' || online.role === 'host') {
+        // المضيف وحده يدير الفيزياء وإعادة الجولة في المباراة الشبكية.
+        if (matchMode !== 'online' || online.role === 'host') {
+          physicsAccum += dt;
+          while (physicsAccum >= FIXED_DT) { stepFixedPhysics(); physicsAccum -= FIXED_DT; }
+          if (performance.now() >= pauseEnd) {
             setupRound(false);
             if (matchMode === 'online' && online.role === 'host') sendOnline({ type: 'round_reset', turn, goalResetStyle });
-          } else {
-            // فك التعليق في حال تأخر رسالة round_reset من الـ Host
-            goalLock = false;
-            setupRound(false);
           }
+        } else if (online.role === 'guest' && !window.__guestSyncWaitTimer && performance.now() >= pauseEnd + 1800) {
+          window.__guestSyncWaitTimer = setTimeout(() => {
+            window.__guestSyncWaitTimer = null;
+            if (matchMode === 'online' && online.role === 'guest' && phase === 'goal_pause') sendOnline({ type: 'request_sync' });
+          }, 0);
         }
         return;
       }
@@ -2270,9 +2273,14 @@
         } else syncHud();
         return;
       }
-      physicsAccum += dt;
-      while (physicsAccum >= FIXED_DT) { stepFixedPhysics(); physicsAccum -= FIXED_DT; if (phase !== 'moving') break; }
-      // Host sends compact authoritative motion snapshots; guest blends corrections smoothly.
+      // المضيف وحده يحسب الفيزياء والتصادمات؛ الضيف يعرض حالته المرسلة فقط.
+      if (matchMode !== 'online' || online.role === 'host') {
+        physicsAccum += dt;
+        while (physicsAccum >= FIXED_DT) {
+          stepFixedPhysics(); physicsAccum -= FIXED_DT;
+          if (phase !== 'moving') break;
+        }
+      }
       if (matchMode === 'online' && online.role === 'host' && phase === 'moving' && online.client && online.connected && online.roomTopic) {
         const now = performance.now();
         if (now - online.lastStateSentAt >= 50) {
@@ -2287,10 +2295,10 @@
         for (const sd of snapshot.discs) {
           const d = discs.find(item => item.id === sd.id);
           if (!d || !Number.isFinite(sd.x) || !Number.isFinite(sd.y) || !Number.isFinite(sd.vx) || !Number.isFinite(sd.vy)) continue;
+          d.px = d.x; d.py = d.y;
           d.x += (sd.x - d.x) * blend;
           d.y += (sd.y - d.y) * blend;
-          d.vx += (sd.vx - d.vx) * blend;
-          d.vy += (sd.vy - d.vy) * blend;
+          d.vx = sd.vx; d.vy = sd.vy;
         }
         if (ageMs > 650) online.latestRemoteState = null;
       }
@@ -2797,6 +2805,10 @@
       if (topic === online.roomTopic) {
         online.lastOppSeen = Date.now();
         if (msg.type === 'ping') return;
+        if (msg.type === 'request_sync' && online.role === 'host' && matchMode === 'online') {
+          sendOnline({ type: 'sync', turn, redGoals, greenGoals, phase, discs: discs.map(d => ({ id: d.id, x: d.x, y: d.y, vx: d.vx, vy: d.vy })) });
+          return;
+        }
         if (msg.type === 'motion_state' && online.role === 'guest' && matchMode === 'online' && phase === 'moving' && Array.isArray(msg.discs) && Number.isSafeInteger(msg.seq) && msg.seq > online.lastRemoteSeq) {
           online.lastRemoteSeq = msg.seq;
           online.latestRemoteState = msg;
