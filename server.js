@@ -799,37 +799,33 @@ app.post("/webhook", async (req, res) => {
             });
             return res.sendStatus(200);
           }
-          // Do NOT deduct points on accept; points are only deducted if a player leaves/loses after accept.
+          // Mark the challenge accepted synchronously so a second player cannot claim it.
+          // Persist the state before confirming acceptance; Telegram messaging must not block the webhook.
           ch.status = "accepted";
           ch.acceptedBy = sanitizeName([from.first_name, from.last_name].filter(Boolean).join(" ") || user.name);
           ch.acceptedById = Number(from.id);
           ch.stakeDeducted = false;
           ch.updatedAt = Date.now();
-          saveDb();
-          const safeCreatorName = sanitizeUtf8(ch.playerName || "لاعب");
-          const safeAcceptorName = sanitizeUtf8(ch.acceptedBy || "لاعب");
-          const groupText = sanitizeUtf8([
-            "⚔️ قبول التحدي", `قبل ${safeAcceptorName} تحدي ${safeCreatorName}!`,
-            "",
-            "⏳ تم قبول التحدي، بانتظار انطلاق المباراة...",
-            `💰 مبلغ الرهان: ${stake} نقطة`
-          ].join("\n"));
-          const groupMarkup = {
-            inline_keyboard: [
-              [buildGroupLaunchButton("👁️ مشاهدة المباراة", `watch_${roomCode}_${stake}`)],
-              [{ text: "💬 جروب اللعبة", url: GROUP_URL }]
-            ]
-          };
-          // Reply immediately to the acceptor, and update the group message in parallel for instant acceptance.
-          const replyPromise = telegramRequest("sendMessage", {
+          await saveDb();
+
+          const replyTask = telegramRequest("sendMessage", {
             chat_id: chatId,
             text: `✅ تم قبول التحدي بنجاح!\n🪙 رصيدك الحالي: ${user.points} نقطة (لن تُخصم النقاط إلا عند الخسارة أو الخروج بعد قبول الخصم)\n\nاستعد للمباراة ⚽`,
             reply_markup: { inline_keyboard: [[buildGameLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
-          }).catch(() => null);
-          const groupUpdatePromise = deleteGroupChallengePost(ch)
+          }).catch((err) => {
+            console.error("Accept confirmation message failed:", err?.message || err);
+            return null;
+          });
+
+          // Remove the old group post in the background; never make acceptance wait for Telegram group operations.
+          const groupTask = deleteGroupChallengePost(ch)
             .then(() => saveDb())
-            .catch((err) => { console.error("Delete accepted challenge post failed:", err?.message || err); return null; });
-          await Promise.all([replyPromise, groupUpdatePromise]);
+            .catch((err) => {
+              console.error("Delete accepted challenge post failed:", err?.message || err);
+              return null;
+            });
+
+          void Promise.all([replyTask, groupTask]);
           return res.sendStatus(200);
         }
 
