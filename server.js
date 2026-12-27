@@ -24,7 +24,7 @@ const ADMIN_USER_ID = process.env.ADMIN_USER_ID ? Number(process.env.ADMIN_USER_
 const APP_URL = process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || "";
 const WEBAPP_URL = process.env.WEBAPP_URL || (APP_URL ? `${APP_URL.replace(/\/$/, "")}/index.html` : `https://t.me/${BOT_USERNAME}?startapp=play`);
 const ALLOWED_STAKES = new Set([6, 12, 15, 20, 25, 40, 50, 100]);
-const STARTING_POINTS = Math.max(0, Math.min(100000, Math.floor(Number(process.env.STARTING_POINTS) || 6)));
+const STARTING_POINTS = 6;
 const DB_PATH = path.join(__dirname, "db.json");
 const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
 const dbPool = DATABASE_URL ? new Pool({
@@ -330,6 +330,7 @@ function ensureUser(tgUser) {
       name: sanitizeName(tgUser.first_name || tgUser.username || "لاعب"),
       username: tgUser.username || "",
       points: STARTING_POINTS,
+      welcomeBonusClaimed: true,
       createdAt: Date.now()
     };
     saveDb();
@@ -1149,7 +1150,7 @@ app.post("/api/challenge", async (req, res) => {
         return res.status(403).json({ ok: false, error: "SUBSCRIPTION_REQUIRED", groupUrl: GROUP_URL });
       }
       if (!db.users[String(userId)]) {
-        db.users[String(userId)] = { id: userId, name: playerName, username: authUser.username || "", points: STARTING_POINTS, createdAt: Date.now() };
+        db.users[String(userId)] = { id: userId, name: playerName, username: authUser.username || "", points: STARTING_POINTS, welcomeBonusClaimed: true, createdAt: Date.now() };
         saveDb();
       } else {
         db.users[String(userId)].name = playerName;
@@ -1382,7 +1383,7 @@ app.post("/api/challenge/accept", async (req, res) => {
       return res.status(400).json({ ok: false, error: "CANNOT_ACCEPT_OWN_CHALLENGE" });
     }
     if (!db.users[String(acceptorId)]) {
-      db.users[String(acceptorId)] = { id: acceptorId, name: acceptorName, username: "", points: STARTING_POINTS, createdAt: Date.now() };
+      db.users[String(acceptorId)] = { id: acceptorId, name: acceptorName, username: "", points: STARTING_POINTS, welcomeBonusClaimed: true, createdAt: Date.now() };
     }
     if ((Number(db.users[String(acceptorId)].points) || 0) < Number(ch.stake)) {
       return res.status(409).json({ ok: false, error: "INSUFFICIENT_POINTS" });
@@ -1612,10 +1613,9 @@ app.post("/api/user/sync", (req, res) => {
       db.users[key].name = incomingName;
       if (authUser.username) db.users[key].username = String(authUser.username);
       if (incomingPhoto) db.users[key].photoUrl = incomingPhoto;
-      if (!db.users[key].welcomeBonusClaimed) {
-        db.users[key].points = STARTING_POINTS;
-        db.users[key].welcomeBonusClaimed = true;
-      }
+      // Existing accounts keep their current balance. Mark legacy accounts as
+      // already processed so syncing can never grant the welcome points again.
+      db.users[key].welcomeBonusClaimed = true;
     }
     saveDb();
     return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0 } });
