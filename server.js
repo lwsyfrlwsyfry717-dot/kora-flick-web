@@ -1484,7 +1484,7 @@ async function ensureLiveChallengeAnnouncement(ch, roomCode) {
 
 async function ensureFinalChallengeAnnouncement(ch, roomCode) {
   if (!BOT_TOKEN || !ch || !ch.winnerId || !ch.loserId) return false;
-  if (ch.finalMessageSentAt && ch.messageId) return true;
+  if (ch.finalMessageSentAt && ch.finalMessageId) return true;
   const winner = db.users[String(ch.winnerId)] || {};
   const loser = db.users[String(ch.loserId)] || {};
   const finalText = sanitizeUtf8([
@@ -1501,10 +1501,17 @@ async function ensureFinalChallengeAnnouncement(ch, roomCode) {
     if (!messageId && attempt < 3) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
   }
   if (messageId) {
-    ch.finalMessageSentAt = Date.now(); ch.finalMessageId = messageId; ch.chatId = ch.chatId || CHAT_ID;
-    await saveDb(); return true;
+    ch.finalMessageSentAt = Date.now();
+    ch.finalMessageId = messageId;
+    ch.messageId = messageId;
+    ch.chatId = ch.chatId || CHAT_ID;
+    await saveDb();
+    return true;
   }
-  console.error("Final winner announcement could not be delivered", { roomCode, chatId: ch.chatId || CHAT_ID });
+  console.error("Final winner announcement could not be delivered", {
+    roomCode, chatId: ch.chatId || CHAT_ID, hasBotToken: Boolean(BOT_TOKEN),
+    winnerId: ch.winnerId, loserId: ch.loserId
+  });
   await saveDb(); return false;
 }
 
