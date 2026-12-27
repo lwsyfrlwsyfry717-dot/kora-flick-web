@@ -1667,7 +1667,7 @@ app.post("/api/user/sync", (req, res) => {
       db.users[key].welcomeBonusClaimed = true;
     }
     saveDb();
-    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0 } });
+    return res.json({ ok: true, user: { id, name: db.users[key].name, points: Number(db.users[key].points) || 0, wins: Number(db.users[key].wins) || 0, losses: Number(db.users[key].losses) || 0, played: Number(db.users[key].played) || 0 } });
   } catch (e) {
     return res.status(500).json({ ok: false, error: e.message || "SYNC_ERROR" });
   }
@@ -1686,6 +1686,37 @@ app.post("/api/user/balance", (req, res) => {
     saveDb();
   }
   return res.json({ ok: true, user: { id, name: user.name || "لاعب", points: Number(user.points)||0 }, weeklyReward });
+});
+
+app.post("/api/user/progress", (req, res) => {
+  try {
+    const authUser = verifyTelegramInitData(req.body && req.body.initData);
+    if (!authUser) return res.status(401).json({ ok: false, error: "INVALID_TELEGRAM_AUTH" });
+    const user = db.users[String(Number(authUser.id))];
+    if (!user) return res.status(404).json({ ok: false, error: "USER_NOT_FOUND" });
+    const wins = Math.max(0, Number(user.wins) || 0);
+    const losses = Math.max(0, Number(user.losses) || 0);
+    const played = Math.max(0, Number(user.played) || (wins + losses));
+    const rankSteps = [
+      { wins: 0, name: "مبتدئ", icon: "⚽" },
+      { wins: 3, name: "هاوٍ", icon: "🥉" },
+      { wins: 10, name: "محترف", icon: "🥈" },
+      { wins: 25, name: "نجم", icon: "🥇" },
+      { wins: 50, name: "أسطورة", icon: "👑" }
+    ];
+    const rank = rankSteps.reduce((best, item) => wins >= item.wins ? item : best, rankSteps[0]);
+    const achievements = [
+      { id: "first_win", unlocked: wins >= 1 },
+      { id: "five_wins", unlocked: wins >= 5 },
+      { id: "ten_wins", unlocked: wins >= 10 },
+      { id: "twenty_five", unlocked: wins >= 25 },
+      { id: "fifty_wins", unlocked: wins >= 50 },
+      { id: "hundred_matches", unlocked: played >= 100 }
+    ];
+    return res.json({ ok: true, user: { id: user.id, name: user.name || "لاعب", photoUrl: user.photoUrl || "", points: Number(user.points) || 0, wins, losses, played, rank, achievements } });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: "PROFILE_PROGRESS_ERROR" });
+  }
 });
 
 app.get("/api/competition", (req, res) => {
