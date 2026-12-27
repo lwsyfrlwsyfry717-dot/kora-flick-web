@@ -2417,7 +2417,7 @@
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.restore();
       if (fieldCache) ctx.drawImage(fieldCache, 0, 0, VW, VH);
       drawMysteriousGoalLines(); drawParticles(); drawAim();
-      const alpha = (phase === 'moving' || phase === 'goal_pause') ? Math.min(1, physicsAccum / FIXED_DT) : 1;
+      const alpha = (matchMode === 'online' && online.role === 'guest' && phase === 'moving') ? 1 : ((phase === 'moving' || phase === 'goal_pause') ? Math.min(1, physicsAccum / FIXED_DT) : 1);
       for (let i = 0; i < discs.length; i++) drawDisc(discs[i], alpha);
     }
 
