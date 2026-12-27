@@ -3043,26 +3043,31 @@
 
         notifyGroupChallenge(stake, challengeRoomCode).then(result => {
           if (online.state !== 'searching') return;
-          if (!result || !result.ok) {
-            if (result && result.error === 'INSUFFICIENT_POINTS') {
-              cleanupOnline(true);
-              document.getElementById('search-modal').classList.remove('active');
+          if (!result || !result.ok || (!result.matchmaking_ready && !result.deduplicated)) {
+            const reason = result && result.error;
+            cleanupOnline(true);
+            document.getElementById('search-modal').classList.remove('active');
+            if (reason === 'INSUFFICIENT_POINTS') {
               if (qbm) qbm.classList.add('active');
-              fetchUserPointsFromServer();
-              triggerToast('❌ رصيدك لا يكفي لهذا الرهان', '#ff2233', '#fca5a5', 2200);
-              return;
+              triggerToast('❌ رصيدك لا يكفي لهذا الرهان', '#ff2233', '#fca5a5', 2600);
+            } else if (reason === 'SUBSCRIPTION_REQUIRED') {
+              triggerToast('⚠️ يجب الانضمام إلى جروب اللعبة أولاً ثم إعادة البحث.', '#ffb020', '#fde68a', 3200);
+            } else if (reason === 'USER_ID_REQUIRED' || reason === 'INVALID_TELEGRAM_AUTH') {
+              triggerToast('⚠️ افتح اللعبة من داخل تيليجرام لتأكيد حسابك.', '#ffb020', '#fde68a', 3200);
+            } else {
+              triggerToast('❌ لم يتم تسجيل طلب البحث على الخادم. أعد المحاولة بعد قليل.', '#ff2233', '#fca5a5', 3000);
             }
-            const subEl = document.getElementById('search-sub-lbl');
-            if (subEl) subEl.textContent = '⚠️ تعذر إرسال إشعار الجروب مؤقتاً — جاري البحث عبر الشبكة المباشرة...';
-          } else {
             fetchUserPointsFromServer();
+            return;
           }
+          fetchUserPointsFromServer();
           challengeReady = true;
           beginQuickSeek();
         }).catch(() => {
           if (online.state !== 'searching') return;
-          challengeReady = true;
-          beginQuickSeek();
+          cleanupOnline(true);
+          document.getElementById('search-modal').classList.remove('active');
+          triggerToast('❌ تعذر الوصول إلى خادم تسجيل التحدي. تحقق من الاتصال ثم أعد المحاولة.', '#ff2233', '#fca5a5', 3000);
         });
 
         ensureMqttConnected(() => {
