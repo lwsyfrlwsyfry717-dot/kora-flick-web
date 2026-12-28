@@ -2754,6 +2754,8 @@
         end(force) {
           manuallyClosed = true;
           if (reconnectTimer) clearTimeout(reconnectTimer);
+          if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+          failPendingSubscriptions('تم إغلاق الاتصال');
           if (ws && ws.readyState < WebSocket.CLOSING) ws.close();
           this.connected = false;
           return this;
@@ -2762,17 +2764,42 @@
       let ws = null;
       let attempt = 0;
       let hasConnected = false;
+      let connectTimer = null;
+      const failPendingSubscriptions = (reason) => {
+        for (const [topic, pending] of pendingSubscriptions) {
+          clearTimeout(pending.timer);
+          try { pending.callback(new Error(reason || 'realtime connection lost')); } catch (_) {}
+          pendingSubscriptions.delete(topic);
+        }
+      };
       const connect = () => {
         if (manuallyClosed) return;
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
         const wasConnected = hasConnected;
         const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        ws = new WebSocket(scheme + '//' + location.host + '/realtime');
-        ws.addEventListener('open', () => {
-          ws.send(JSON.stringify({ type: 'auth', initData: window.Telegram.WebApp.initData, peerId: online.peerId }));
+        try { ws = new WebSocket(scheme + '//' + location.host + '/realtime'); }
+        catch (error) {
+          client.connected = false; online.connected = false;
+          setNetStatus('تعذر إنشاء الاتصال — إعادة المحاولة...', 'waiting');
+          reconnectTimer = setTimeout(connect, Math.min(3000, 700 + attempt++ * 400));
+          return;
+        }
+        const socket = ws;
+        connectTimer = setTimeout(() => {
+          if (socket === ws && socket.readyState !== WebSocket.OPEN) {
+            try { socket.close(); } catch (_) {}
+          }
+        }, 6500);
+        socket.addEventListener('open', () => {
+          if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+          try {
+            socket.send(JSON.stringify({ type: 'auth', initData: window.Telegram.WebApp.initData, peerId: online.peerId }));
+          } catch (_) { try { socket.close(); } catch (_) {} }
         });
         ws.addEventListener('message', (event) => {
           let packet; try { packet = JSON.parse(event.data); } catch (_) { return; }
           if (packet.type === 'ready') {
+            if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
             attempt = 0;
             client.connected = true;
             online.connected = true;
@@ -2816,18 +2843,21 @@
             setNetStatus('مشكلة في تمرير الرسائل', 'waiting');
           }
         });
-        ws.addEventListener('close', () => {
-          if (online.client !== client) return;
+        socket.addEventListener('close', () => {
+          if (socket !== ws || online.client !== client) return;
+          if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
           client.connected = false; online.connected = false;
+          failPendingSubscriptions('انقطع الاتصال أثناء دخول الغرفة');
           client.emit('offline');
           if (!manuallyClosed) {
-            setNetStatus('انقطع الاتصال — نحاول استعادته...', 'waiting');
-            const delay = Math.min(10000, 1000 * Math.pow(1.7, attempt++));
+            setNetStatus('انقطع الاتصال — إعادة المحاولة بسرعة...', 'waiting');
+            const delay = Math.min(3000, 700 + Math.min(attempt++, 6) * 400);
             reconnectTimer = setTimeout(connect, delay);
           }
         });
-        ws.addEventListener('error', () => {
+        socket.addEventListener('error', () => {
           client.emit('error', new Error('WebSocket connection failed'));
+          try { if (socket.readyState < WebSocket.CLOSING) socket.close(); } catch (_) {}
         });
       };
       online.client = client;
