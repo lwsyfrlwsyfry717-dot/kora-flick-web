@@ -788,8 +788,24 @@ app.post("/webhook", async (req, res) => {
         if (startPayload.startsWith("accept_")) {
           const roomCode = String(startPayload.slice(7) || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
           const ch = roomCode ? challenges.get(roomCode) : null;
-          if (!ch || ch.status !== "open") {
-            await telegramRequest("sendMessage", { chat_id: chatId, text: "❌ هذا التحدي لم يعد متاحاً أو تم قبوله بالفعل." });
+          if (!ch) {
+            await telegramRequest("sendMessage", { chat_id: chatId, text: "❌ هذا التحدي لم يعد متاحاً أو انتهت صلاحيته." });
+            return res.sendStatus(200);
+          }
+          // A repeated /start (or a user reopening the same accept link) must
+          // not strand the player after the first successful acceptance.
+          // Allow only the same authenticated acceptor to resume the join flow.
+          if (ch.status !== "open") {
+            if (ch.status === "accepted" && Number(ch.acceptedById) === Number(from.id)) {
+              const stake = Number(ch.stake);
+              await telegramRequest("sendMessage", {
+                chat_id: chatId,
+                text: "✅ التحدي مقبول بالفعل من حسابك. اضغط للعودة إلى المباراة:",
+                reply_markup: { inline_keyboard: [[buildGroupLaunchButton("🎮 الانتقال إلى اللعب الآن", `join_${roomCode}_${stake}`)]] }
+              }).catch(() => {});
+              return res.sendStatus(200);
+            }
+            await telegramRequest("sendMessage", { chat_id: chatId, text: "❌ هذا التحدي تم قبوله بالفعل أو لم يعد متاحاً." });
             return res.sendStatus(200);
           }
           if (Number(ch.creatorId) === Number(from.id)) {
