@@ -216,7 +216,10 @@ app.post("/__backup/export", (req, res) => {
   }
 });
 
-app.get("/", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api" }));
+app.get("/", (req, res) => {
+  if (fs.existsSync(INDEX_HTML_PATH)) return res.sendFile(INDEX_HTML_PATH);
+  return res.status(404).json({ ok: false, error: "INDEX_NOT_FOUND" });
+});
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", storage: dbPool ? "postgresql" : "local-json", timestamp: Date.now() }));
 
 const INDEX_HTML_PATH = path.join(__dirname, "index.html");
