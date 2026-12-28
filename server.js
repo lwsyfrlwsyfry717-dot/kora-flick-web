@@ -1897,8 +1897,10 @@ function attachRealtime(server) {
     realtimeServer.handleUpgrade(request, socket, head, (ws) => realtimeServer.emit("connection", ws, request));
   });
   realtimeServer.on("connection", (ws) => {
-    if (realtimeClients.size >= MAX_REALTIME_CLIENTS || !brokerReady) {
-      ws.close(1013, brokerReady ? "capacity" : "broker unavailable");
+    // Accept authenticated WebSocket clients even while MQTT is reconnecting.
+    // Same-instance challenge traffic can use the local relay as a fallback.
+    if (realtimeClients.size >= MAX_REALTIME_CLIENTS) {
+      ws.close(1013, "capacity");
       return;
     }
     ws.isAuthenticated = false;
@@ -1995,14 +1997,16 @@ function attachRealtime(server) {
         const reliableTypes = new Set(["guest_ready", "host_ready", "request_sync", "sync", "leave", "match_found"]);
         const reliable = reliableTypes.has(String(body.type));
         let localDeliveries = 0;
-        if (reliable) {
+        // Use the local relay for reliable handshake packets, and for all
+        // traffic when MQTT is unavailable (including live ball/player motion).
+        if (reliable || !brokerReady || !brokerClient) {
           for (const client of realtimeClients) {
             if (client === ws || client.readyState !== WebSocket.OPEN || !client.subscriptions || !client.subscriptions.has(topic)) continue;
             try {
               client.send(JSON.stringify({ type: "message", topic, payload: packet.payload }));
               localDeliveries++;
             } catch (error) {
-              console.warn("Realtime control relay delivery failed:", error.message);
+              console.warn("Realtime local relay delivery failed:", error.message);
             }
           }
         }
