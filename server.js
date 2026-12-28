@@ -1990,10 +1990,23 @@ function attachRealtime(server) {
           }
         } else return;
         if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
-        // Use broker acknowledgements for low-volume match setup/control packets.
-        // Keep high-frequency motion snapshots at QoS 0 to avoid introducing latency.
+        // Deliver handshake/control packets through the authenticated in-process relay as
+        // well as MQTT. This removes the broker round-trip from the critical join path;
+        // sender filtering on the client makes the broker echo harmless.
         const reliableTypes = new Set(["guest_ready", "host_ready", "request_sync", "sync", "leave", "match_found"]);
-        const qos = reliableTypes.has(String(body.type)) ? 1 : 0;
+        const reliable = reliableTypes.has(String(body.type));
+        if (reliable) {
+          for (const client of realtimeClients) {
+            if (client === ws || client.readyState !== WebSocket.OPEN || !client.subscriptions || !client.subscriptions.has(topic)) continue;
+            try {
+              client.send(JSON.stringify({ type: "message", topic, payload: packet.payload }));
+            } catch (error) {
+              console.warn("Realtime control relay delivery failed:", error.message);
+            }
+          }
+        }
+        // Keep high-frequency motion snapshots at QoS 0 to avoid introducing latency.
+        const qos = reliable ? 1 : 0;
         brokerClient.publish(topic, packet.payload, { qos, retain: false }, (err) => {
           if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
         });
