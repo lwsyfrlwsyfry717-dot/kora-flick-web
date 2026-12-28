@@ -2931,7 +2931,14 @@
             saveCompBoardCache();
           }
           if (online.state === 'searching' && msg.stake === selectedOnlineStake && msg.id !== online.peerId && online.peerId < msg.id) {
-            const rc = String(online.roomCode || (online.peerId.slice(1,4) + msg.id.slice(1,4))).toUpperCase();
+            const rc = String(online.roomCode || '').toUpperCase();
+            if (!/^[A-Z0-9]{4,12}$/.test(rc)) {
+              console.error('Matchmaking stopped: the registered challenge room code is missing or invalid.');
+              cleanupOnline(true);
+              document.getElementById('search-modal').classList.remove('active');
+              triggerToast('تعذر بدء المطابقة: لم يتم تأكيد غرفة التحدي. أعد البحث.', '#ff2233', '#fca5a5', 2800);
+              return;
+            }
             clearInterval(online.lobbyTimer); online.lobbyTimer = null; online.state = 'playing';
             enterOnlineRoom(rc, 'host', () => online.client.publish(`${TOPIC_PREFIX}/direct/${msg.id}`, JSON.stringify({ type: 'match_found', roomCode: rc, stake: selectedOnlineStake, hostProfile: getMyOnlineProfile(), sender: online.peerId })));
             setNetStatus('تم إيجاد خصم بنفس الرهان! جاري البدء...', 'online');
