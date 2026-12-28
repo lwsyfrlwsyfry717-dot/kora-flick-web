@@ -39,6 +39,7 @@ const dbPool = DATABASE_URL ? new Pool({
   connectionTimeoutMillis: 10000
 }) : null;
 let saveQueue = Promise.resolve();
+let lastDbSaveError = null;
 
 const recentChallenges = new Map();
 const DEDUP_WINDOW_MS = 25 * 1000;
@@ -152,23 +153,29 @@ function saveDb() {
   const snapshot = JSON.stringify(db);
 
   if (dbPool) {
-    saveQueue = saveQueue
-      .then(() => dbPool.query(
+    saveQueue = saveQueue.then(async () => {
+      await dbPool.query(
         `INSERT INTO kora_flick_state (id, payload, updated_at)
          VALUES (1, $1::jsonb, NOW())
          ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()`,
         [snapshot]
-      ))
-      .catch((error) => {
-        console.error("PostgreSQL save error:", error.message);
-      });
+      );
+      lastDbSaveError = null;
+    }).catch((error) => {
+      lastDbSaveError = error.message || "POSTGRES_SAVE_FAILED";
+      console.error("PostgreSQL save error:", lastDbSaveError);
+    });
     return saveQueue;
   }
 
   try {
-    fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), "utf8");
+    const tempPath = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(tempPath, DB_PATH);
+    lastDbSaveError = null;
   } catch (error) {
-    console.error("DB save error:", error.message);
+    lastDbSaveError = error.message || "LOCAL_SAVE_FAILED";
+    console.error("DB save error:", lastDbSaveError);
   }
   return Promise.resolve();
 }
@@ -216,8 +223,20 @@ app.post("/__backup/export", (req, res) => {
   }
 });
 
-app.get("/", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api" }));
-app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "kora-flick-api", storage: dbPool ? "postgresql" : "local-json", timestamp: Date.now() }));
+app.get("/", (req, res) => {
+  if (fs.existsSync(INDEX_HTML_PATH)) return res.sendFile(INDEX_HTML_PATH);
+  return res.status(503).json({ ok: false, error: "GAME_FILE_MISSING" });
+});
+app.get("/health", (req, res) => {
+  const healthy = !lastDbSaveError;
+  return res.status(healthy ? 200 : 503).json({
+    ok: healthy,
+    service: "kora-flick-api",
+    storage: dbPool ? "postgresql" : "local-json",
+    persistenceError: lastDbSaveError,
+    timestamp: Date.now()
+  });
+});
 
 const INDEX_HTML_PATH = path.join(__dirname, "index.html");
 // Serve only public assets. Never expose the project root: it contains server.js and may contain db.json backups/state.\napp.use("/assets", express.static(path.join(__dirname, "assets"), { index: false, dotfiles: "deny" }));

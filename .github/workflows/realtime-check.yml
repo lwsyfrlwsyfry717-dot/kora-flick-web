@@ -18,6 +18,18 @@ jobs:
         run: npm install --ignore-scripts
       - name: Check server syntax
         run: node --check server.js
+      - name: Smoke test game routes
+        run: |
+          PORT=3187 node server.js > /tmp/kora-flick-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3187/health > /tmp/kora-health.json; then break; fi
+            sleep 1
+          done
+          node -e "const h=require('/tmp/kora-health.json'); if(!h.ok) process.exit(1)"
+          curl --silent --fail http://127.0.0.1:3187/ | grep -q '<html'
+          curl --silent --fail http://127.0.0.1:3187/index.html | grep -q '<html'
       - name: Check inline browser scripts
         run: |
           node <<'NODE'
