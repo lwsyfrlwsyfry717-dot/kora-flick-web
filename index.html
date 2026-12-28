@@ -544,6 +544,31 @@
     .score-pill, .points-pill, .bet-card, .online-card {
       box-shadow: 0 7px 20px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.06);
     }
+  
+    /* Premium illustrated lobby redesign */
+    .lobby-shell{gap:11px;padding:2px 1px 66px}
+    .lobby-player-card{background:linear-gradient(110deg,rgba(20,37,65,.98),rgba(8,16,31,.98));border:1px solid rgba(104,170,255,.28);box-shadow:0 10px 26px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.07);min-height:68px}
+    .lobby-quick-btn{position:relative;overflow:hidden;min-height:112px;justify-content:space-between;text-align:right;padding:13px 16px;border-radius:19px;isolation:isolate;box-shadow:0 12px 28px rgba(0,0,0,.32),inset 0 1px rgba(255,255,255,.18)}
+    .lobby-quick-btn.primary{background:radial-gradient(circle at 18% 50%,rgba(56,189,248,.28),transparent 34%),linear-gradient(110deg,#0b2b50,#124d7c 55%,#08213f);border:1px solid rgba(96,190,255,.65);color:#fff}
+    .lobby-quick-btn.gold{min-height:78px;background:linear-gradient(110deg,#3a2508,#80510b 55%,#271b0a);border:1px solid rgba(250,204,21,.48);color:#ffe7a3}
+    .lobby-action-copy{position:relative;z-index:2;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+    .lobby-action-title{font-size:18px;font-weight:1000;text-shadow:0 2px 8px #0008}
+    .lobby-action-sub{font-size:10px;color:#c5ddf6;font-weight:700}
+    .lobby-action-art{position:absolute;left:8px;bottom:-15px;width:145px;height:128px;z-index:1;opacity:.98;filter:drop-shadow(0 9px 12px #0008);pointer-events:none}
+    .lobby-quick-btn.gold .lobby-action-art{width:96px;height:84px;left:12px;bottom:-8px}
+    .lobby-grid-2{gap:10px}
+    .lobby-tile{min-height:104px;position:relative;overflow:hidden;flex-direction:row;justify-content:space-between;text-align:right;padding:12px 13px;border-radius:17px;background:linear-gradient(145deg,rgba(22,37,61,.98),rgba(8,15,29,.98));border:1px solid rgba(125,160,210,.26);box-shadow:0 9px 20px rgba(0,0,0,.25),inset 0 1px rgba(255,255,255,.07);font-size:13px}
+    .lobby-tile>span:first-child{display:none}
+    .lobby-tile>span:last-child{position:relative;z-index:2;max-width:58%;line-height:1.45}
+    .lobby-tile:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:var(--tile-accent,#38bdf8);opacity:.9}
+    .lobby-tile .tile-art{position:absolute;left:5px;bottom:-7px;width:112px;height:100px;filter:drop-shadow(0 8px 10px #0009);pointer-events:none}
+    #tile-challenges{--tile-accent:#c084fc;background:linear-gradient(120deg,rgba(48,24,73,.98),rgba(12,15,31,.98))}
+    #tile-leaders{--tile-accent:#facc15;background:linear-gradient(120deg,rgba(65,48,14,.98),rgba(15,18,29,.98))}
+    #tile-live{--tile-accent:#38bdf8;background:linear-gradient(120deg,rgba(13,48,72,.98),rgba(10,17,31,.98))}
+    #tile-invite{--tile-accent:#34d399;background:linear-gradient(120deg,rgba(12,60,48,.98),rgba(8,22,27,.98))}
+    .lobby-tile:active,.lobby-quick-btn:active{transform:scale(.985)}
+    @media(max-height:690px){.lobby-quick-btn{min-height:88px}.lobby-quick-btn.gold{min-height:64px}.lobby-tile{min-height:82px}.lobby-tile .tile-art{width:90px;height:82px}}
+
   </style>
 </head>
 <body>
@@ -662,18 +687,24 @@
             <span style="font-size:11px;color:#94a3b8;">ملفي والإعدادات ◀</span>
           </div>
 
-          <button class="lobby-quick-btn primary" id="btn-quick-online">لعب سريع<span id="hub-points" style="display:none;">12</span><span id="online-stake-lbl" style="display:none;">6</span></button>
-          <button class="lobby-quick-btn gold" id="btn-train-match">تدريب ⚽</button>
-
+          <button class="lobby-quick-btn primary" id="btn-quick-online">
+            <span class="lobby-action-copy"><span class="lobby-action-title">اللعب السريع</span><span class="lobby-action-sub">ابحث عن منافس وابدأ المباراة</span></span>
+            <svg class="lobby-action-art" viewBox="0 0 160 140" aria-hidden="true"><defs><linearGradient id="kfJersey" x2="1" y2="1"><stop stop-color="#ff5964"/><stop offset="1" stop-color="#8f102c"/></linearGradient><radialGradient id="kfBall"><stop stop-color="#fff"/><stop offset="1" stop-color="#9fb5ce"/></radialGradient></defs><path d="M65 22 91 18 111 34 129 65 111 75 99 54 104 111 78 119 68 77 52 119 28 111 43 53 26 71 10 58 34 29Z" fill="url(#kfJersey)" stroke="#ffd5d8" stroke-width="2"/><path d="m64 23 10 18 17-22M45 53l20 9M99 54l-16 9" fill="none" stroke="#ffb6bd" stroke-width="4"/><circle cx="129" cy="103" r="24" fill="url(#kfBall)" stroke="#fff" stroke-width="2"/><path d="m129 88 9 7-3 12h-12l-4-11Zm-18 6 8-2m19 3 9-4m-31 22 5-10m17 10-3-10" fill="#17243a" stroke="#17243a" stroke-width="2"/><path d="M5 124Q70 133 153 119" fill="none" stroke="#38bdf8" stroke-width="3" opacity=".8"/></svg>
+            <span id="hub-points" style="display:none;">12</span><span id="online-stake-lbl" style="display:none;">6</span>
+          </button>
+          <button class="lobby-quick-btn gold" id="btn-train-match">
+            <span class="lobby-action-copy"><span class="lobby-action-title">التدريب الفردي</span><span class="lobby-action-sub">طوّر مهارتك قبل المنافسة</span></span>
+            <svg class="lobby-action-art" viewBox="0 0 120 100" aria-hidden="true"><path d="M14 83 28 23 55 12 83 23 106 83Z" fill="#14532d" stroke="#a3e635" stroke-width="2"/><path d="M28 83 38 32 55 24 72 32 83 83M55 24V83" fill="none" stroke="#d9f99d" stroke-width="2"/><circle cx="55" cy="58" r="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/><path d="m55 48 7 5-3 9H50l-3-9Z" fill="#172033"/></svg>
+          </button>
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
-            <div class="lobby-tile" id="tile-challenges"><span>⚔️</span><span>التحديات</span></div>
+            <div class="lobby-tile" id="tile-challenges"><span>التحديات</span><svg class="tile-art" viewBox="0 0 120 100" aria-hidden="true"><defs><linearGradient id="kfSword" x2="1" y2="1"><stop stop-color="#f5eaff"/><stop offset="1" stop-color="#a855f7"/></linearGradient></defs><path d="M23 79 79 18l9 9-61 57Z" fill="url(#kfSword)" stroke="#fff" stroke-width="2"/><path d="m72 17 15-7 6 6-7 15M18 72l12 12m-17-4 9-9" stroke="#e9d5ff" stroke-width="5" stroke-linecap="round"/><path d="m48 86 57-57" stroke="#c084fc" stroke-width="5" stroke-linecap="round"/><path d="m91 20 9-9 8 8-9 9" fill="#7c3aed"/></svg></div>
           </div>
           <div class="lobby-grid-2">
-            <div class="lobby-tile" id="tile-leaders"><span>🏅</span><span>المتصدرون</span></div>
-            <div class="lobby-tile" id="tile-live"><span>👁</span><span>مشاهدة المباريات</span></div>
+            <div class="lobby-tile" id="tile-leaders"><span>المتصدرون</span><svg class="tile-art" viewBox="0 0 120 100" aria-hidden="true"><path d="M37 18h46v18c0 21-9 32-23 32S37 57 37 36Z" fill="#facc15" stroke="#fff0a8" stroke-width="3"/><path d="M37 25H20v12c0 15 10 22 25 22M83 25h17v12c0 15-10 22-25 22" fill="none" stroke="#fbbf24" stroke-width="7"/><path d="M60 68v15M39 87h42" stroke="#facc15" stroke-width="8" stroke-linecap="round"/><path d="m60 26 4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1Z" fill="#fff7c2"/></svg></div>
+            <div class="lobby-tile" id="tile-live"><span>مشاهدة المباريات</span><svg class="tile-art" viewBox="0 0 120 100" aria-hidden="true"><rect x="12" y="17" width="96" height="63" rx="9" fill="#0c4a6e" stroke="#7dd3fc" stroke-width="4"/><rect x="19" y="24" width="82" height="49" rx="4" fill="#082f49"/><path d="M60 25v47M20 48h81M20 35h16v26H20m80-26H84v26h16" fill="none" stroke="#38bdf8" stroke-width="2"/><circle cx="60" cy="49" r="10" fill="none" stroke="#bae6fd" stroke-width="2"/><path d="m51 84 18 0m-9-4v8" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="49" r="4" fill="#fff"/></svg></div>
           </div>
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
-            <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>📤</span><span>نافذة الدعوة • +20 نقطة</span></div>
+            <div class="lobby-tile" id="tile-invite" onclick="openInviteWindow()"><span>نافذة الدعوة • +20 نقطة</span><svg class="tile-art" viewBox="0 0 120 100" aria-hidden="true"><path d="M13 35 60 10l47 25v52H13Z" fill="#065f46" stroke="#6ee7b7" stroke-width="3"/><path d="m13 35 47 31 47-31M60 66v21" fill="none" stroke="#a7f3d0" stroke-width="3"/><rect x="48" y="42" width="24" height="18" rx="3" fill="#34d399"/><path d="M60 46v10m-5-5h10" stroke="#064e3b" stroke-width="3" stroke-linecap="round"/></svg></div>
           </div>
         </div>
       </div>
