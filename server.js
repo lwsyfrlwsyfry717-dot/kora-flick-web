@@ -1989,26 +1989,36 @@ function attachRealtime(server) {
             ws.send(JSON.stringify({ type: "error", message: "room access denied" })); return;
           }
         } else return;
-        if (!brokerReady || !brokerClient) { ws.send(JSON.stringify({ type: "error", message: "broker unavailable" })); return; }
-        // Deliver handshake/control packets through the authenticated in-process relay as
-        // well as MQTT. This removes the broker round-trip from the critical join path;
-        // sender filtering on the client makes the broker echo harmless.
+        // Challenge setup must not depend on MQTT being healthy when both players
+        // are connected to this Render process. Relay authenticated control packets
+        // locally first, then use MQTT as the cross-process/normal delivery path.
         const reliableTypes = new Set(["guest_ready", "host_ready", "request_sync", "sync", "leave", "match_found"]);
         const reliable = reliableTypes.has(String(body.type));
+        let localDeliveries = 0;
         if (reliable) {
           for (const client of realtimeClients) {
             if (client === ws || client.readyState !== WebSocket.OPEN || !client.subscriptions || !client.subscriptions.has(topic)) continue;
             try {
               client.send(JSON.stringify({ type: "message", topic, payload: packet.payload }));
+              localDeliveries++;
             } catch (error) {
               console.warn("Realtime control relay delivery failed:", error.message);
             }
           }
         }
+        if (!brokerReady || !brokerClient) {
+          // A local authenticated peer has received the reliable packet; MQTT is
+          // only required when there is no local recipient or for motion traffic.
+          if (reliable && localDeliveries > 0) return;
+          ws.send(JSON.stringify({ type: "error", message: "broker unavailable" }));
+          return;
+        }
         // Keep high-frequency motion snapshots at QoS 0 to avoid introducing latency.
         const qos = reliable ? 1 : 0;
         brokerClient.publish(topic, packet.payload, { qos, retain: false }, (err) => {
-          if (err && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
+          if (err && ws.readyState === WebSocket.OPEN && !(reliable && localDeliveries > 0)) {
+            ws.send(JSON.stringify({ type: "error", message: "publish failed" }));
+          }
         });
       }
     });
