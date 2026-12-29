@@ -569,6 +569,39 @@
     .lobby-tile:active,.lobby-quick-btn:active{transform:scale(.985)}
     @media(max-height:690px){.lobby-quick-btn{min-height:88px}.lobby-quick-btn.gold{min-height:64px}.lobby-tile{min-height:82px}.lobby-tile .tile-art{width:90px;height:82px}}
 
+  
+/* KORA FLICK — premium lobby visual refresh */
+#hub-modal .modal-box{background:radial-gradient(ellipse at 50% -12%,rgba(42,112,190,.24),transparent 48%),linear-gradient(160deg,#0b1424 0%,#080e19 52%,#050912 100%)}
+#hub-modal .lobby-brand-row{min-height:42px;padding:2px 1px 9px;margin-bottom:8px;border-bottom:1px solid rgba(148,190,226,.13)}
+#hub-modal .lobby-brand-row>div:first-child>span{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#1b3855,#0d1a2c);border:1px solid rgba(125,211,252,.3);font-size:20px!important;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.kf-dashboard-hero{position:relative;isolation:isolate;overflow:hidden;min-height:164px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:15px 15px 13px;margin:0 0 3px;border-radius:21px;border:1px solid rgba(125,211,252,.24);background:radial-gradient(ellipse at 78% 15%,rgba(16,185,129,.22),transparent 38%),radial-gradient(ellipse at 8% 100%,rgba(37,99,235,.28),transparent 48%),linear-gradient(120deg,#10243a 0%,#0c1728 56%,#101c2b 100%);box-shadow:0 16px 34px rgba(0,0,0,.28),inset 0 1px rgba(255,255,255,.08)}
+.kf-dashboard-hero:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.18;background-image:linear-gradient(rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px);background-size:24px 24px;mask-image:linear-gradient(90deg,transparent,#000)}
+.kf-dashboard-copy{position:relative;z-index:2;max-width:58%;text-align:right}
+.kf-dashboard-kicker{font-size:9px;letter-spacing:1.8px;color:#7dd3fc;font-weight:950;direction:ltr;text-align:right}
+.kf-dashboard-title{font-size:22px;line-height:1.25;font-weight:1000;color:#f8fafc;margin:7px 0 5px;text-shadow:0 3px 14px rgba(0,0,0,.35)}
+.kf-dashboard-sub{font-size:10px;line-height:1.6;color:#b7c8da;font-weight:650}
+.kf-dashboard-status{display:inline-flex;align-items:center;gap:5px;margin-top:10px;padding:5px 8px;border-radius:999px;background:rgba(5,15,26,.55);border:1px solid rgba(52,211,153,.25);font-size:9px;color:#a7f3d0;font-weight:850}
+.kf-dashboard-status i{width:6px;height:6px;border-radius:50%;background:#34d399;box-shadow:0 0 9px #34d399}
+.kf-dashboard-art{position:absolute;left:1%;bottom:-7px;width:48%;height:108%;max-width:205px;overflow:visible;filter:drop-shadow(0 12px 15px rgba(0,0,0,.42))}
+.lobby-player-card{background:linear-gradient(115deg,rgba(20,39,60,.98),rgba(10,20,34,.98))!important;border-color:rgba(125,211,252,.2)!important;box-shadow:0 8px 22px rgba(0,0,0,.18);min-height:66px}
+.lobby-player-card .lb-avatar{border:2px solid rgba(125,211,252,.6);box-shadow:0 0 0 4px rgba(56,189,248,.08),0 5px 12px rgba(0,0,0,.3)}
+.lobby-quick-btn{position:relative;overflow:hidden;min-height:78px!important;justify-content:space-between!important;text-align:right;padding:10px 14px!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:0 10px 22px rgba(0,0,0,.23),inset 0 1px rgba(255,255,255,.25);transition:transform .18s ease,filter .18s ease,box-shadow .18s ease}
+.lobby-quick-btn:before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,rgba(255,255,255,.16),transparent 65%);transform:translateX(-120%);transition:transform .55s ease;pointer-events:none}
+.lobby-quick-btn:active{transform:scale(.985);filter:brightness(1.08)}
+.lobby-quick-btn:active:before{transform:translateX(120%)}
+.lobby-action-copy{display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;z-index:2}
+.lobby-action-title{font-size:16px;font-weight:1000;letter-spacing:-.2px}
+.lobby-action-sub{font-size:10px;font-weight:750;opacity:.78}
+.lobby-action-art{width:94px!important;height:68px!important;flex:0 0 94px;position:relative;z-index:1;filter:drop-shadow(0 7px 8px rgba(0,0,0,.28))}
+.lobby-quick-btn.gold{background:linear-gradient(105deg,#b77912 0%,#f5b72c 48%,#ffdc75 100%)!important}
+.lobby-quick-btn.primary{background:linear-gradient(105deg,#087c69 0%,#16b98b 52%,#72e4bd 100%)!important}
+.lobby-tile{min-height:108px!important;position:relative;overflow:hidden;background:linear-gradient(145deg,rgba(20,37,57,.98),rgba(9,17,30,.98))!important;border-color:rgba(125,160,190,.2)!important;box-shadow:0 8px 18px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.045);font-size:12px!important;gap:3px!important}
+.lobby-tile:after{content:"";position:absolute;inset:auto 12% 0;height:1px;background:linear-gradient(90deg,transparent,rgba(125,211,252,.55),transparent)}
+.lobby-tile .tile-art{width:76px!important;height:62px!important;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
+.lobby-grid-2{gap:9px!important}
+@media(max-height:720px){.kf-dashboard-hero{min-height:135px;padding:11px 13px}.kf-dashboard-title{font-size:19px}.lobby-tile{min-height:91px!important;padding:8px!important}.lobby-tile .tile-art{height:50px!important}.lobby-quick-btn{min-height:68px!important}}
+@media(min-width:520px){#hub-modal .modal-box{max-width:560px;margin:auto;border-radius:24px;height:min(94vh,900px);border:1px solid rgba(125,211,252,.2)}}
+
   </style>
 </head>
 <body>
@@ -678,6 +711,36 @@
 
       <div id="tab-bet" class="tab-pane active">
         <div class="lobby-shell">
+
+          <section class="kf-dashboard-hero" aria-label="واجهة كورة فليك">
+            <div class="kf-dashboard-copy">
+              <div class="kf-dashboard-kicker">KORA FLICK • ARENA</div>
+              <div class="kf-dashboard-title">اصنع لحظتك<br>واعتلِ القمة</div>
+              <div class="kf-dashboard-sub">تحدَّ المنافسين، طوّر مهارتك، واجمع نقاط البطولة.</div>
+              <div class="kf-dashboard-status"><i></i> الساحة جاهزة للمنافسة</div>
+            </div>
+            <svg class="kf-dashboard-art" viewBox="0 0 220 190" role="img" aria-label="كرة قدم في ملعب مضاء">
+              <defs>
+                <linearGradient id="kfHeroPitch" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1b8a68"/><stop offset="1" stop-color="#073b39"/></linearGradient>
+                <linearGradient id="kfHeroBall" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#dbeafe"/><stop offset="1" stop-color="#8297b2"/></linearGradient>
+                <radialGradient id="kfHeroGlow"><stop stop-color="#7dd3fc" stop-opacity=".65"/><stop offset="1" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+                <filter id="kfHeroShadow"><feGaussianBlur stdDeviation="5"/></filter>
+              </defs>
+              <ellipse cx="117" cy="165" rx="88" ry="13" fill="#000" opacity=".32" filter="url(#kfHeroShadow)"/>
+              <path d="M18 152 89 72 206 94 134 178Z" fill="url(#kfHeroPitch)" stroke="#8be4c5" stroke-opacity=".45" stroke-width="1.5"/>
+              <path d="m89 72 0 74m0-74 117 22m-117 52 45 32m-45-32 72-80m-72 80 117-22" fill="none" stroke="#b7f7df" stroke-opacity=".5" stroke-width="1.5"/>
+              <path d="M55 126 92 84 164 98 126 140Z" fill="none" stroke="#d1fae5" stroke-opacity=".55" stroke-width="1.4"/>
+              <ellipse cx="126" cy="139" rx="35" ry="9" fill="#020617" opacity=".45"/>
+              <circle cx="125" cy="113" r="48" fill="url(#kfHeroGlow)"/>
+              <g transform="translate(125 103) rotate(-18)">
+                <circle r="35" fill="url(#kfHeroBall)" stroke="#fff" stroke-width="2"/>
+                <path d="m0-13 12-4 9 10-4 13H-8l-5-12Zm-22-15 10 2 6 13-8 8-12-7Zm34-5 11-5 9 9-5 11-10-1ZM-28 12l11-5 10 9-2 13-13 2-9-9Zm42 8 12-4 8 9-5 11-13 2-7-8Z" fill="#17263a" stroke="#334155" stroke-width="1.3"/>
+                <path d="m-12-32 12 8 12-8M-31-2l14 7m27 4 14-5M-9 30l-2-11" fill="none" stroke="#64748b" stroke-width="1.2"/>
+              </g>
+              <path d="M30 45 55 20m-15 2 15-2-2 15M177 38l18-20m-9 0 9 0 0 9" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" opacity=".7"/>
+              <circle cx="38" cy="72" r="2" fill="#facc15"/><circle cx="187" cy="72" r="2.5" fill="#34d399"/>
+            </svg>
+          </section>
           <div class="lobby-player-card" onclick="openHub('tab-profile')">
             <div class="lb-avatar" id="lobby-avatar" style="width:42px;height:42px;font-size:16px;">🔥</div>
             <div style="flex:1;min-width:0;">
