@@ -2659,7 +2659,7 @@
         ctx.fill();
         // نرسم الشعار كاملاً داخل مساحة المضرب من دون قص أطراف الدرع.
         if (ready && crest && crest.naturalWidth > 0 && crest.naturalHeight > 0) {
-          const maxLogo = radius * 1.72;
+          const maxLogo = radius * 1.34; // إبقاء الدرع كاملاً داخل حدود المضرب مع هامش واضح
           const scale = Math.min(maxLogo / crest.naturalWidth, maxLogo / crest.naturalHeight);
           const drawW = crest.naturalWidth * scale;
           const drawH = crest.naturalHeight * scale;
