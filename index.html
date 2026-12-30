@@ -659,10 +659,51 @@
     @media(min-width:760px){#hub-modal .modal-box{width:min(760px,94vw)!important;height:min(94dvh,920px)!important;max-height:min(94dvh,920px)!important;padding:20px 24px 0!important}#hub-modal .lobby-shell{gap:13px!important}#hub-modal .kf-dashboard-hero{min-height:205px!important;padding:24px!important}#hub-modal .kf-dashboard-copy{width:57%!important;max-width:57%!important}#hub-modal .kf-dashboard-art{max-width:280px!important}#hub-modal .lobby-quick-btn{min-height:88px!important}}
     @media(max-width:390px){#hub-modal .kf-dashboard-hero{min-height:160px!important}#hub-modal .kf-dashboard-title{font-size:22px!important}#hub-modal .kf-dashboard-art{max-width:180px!important}}
 
+
+    /* Club showdown pre-match intro */
+    #club-intro{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(ellipse at 24% 38%,rgba(0,112,255,.42),transparent 42%),radial-gradient(ellipse at 76% 38%,rgba(255,65,25,.34),transparent 42%),linear-gradient(145deg,#030914,#111827 52%,#090b14);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility .35s ease}
+    #club-intro.show{opacity:1;visibility:visible;pointer-events:auto}
+    #club-intro:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,transparent 0 38px,rgba(255,255,255,.025) 39px 40px);animation:introSweep 5s linear infinite}
+    .club-intro-card{position:relative;width:min(100%,560px);padding:24px 15px 20px;border:1px solid rgba(231,190,93,.55);border-radius:25px;background:linear-gradient(155deg,rgba(8,16,32,.94),rgba(13,18,30,.91));box-shadow:0 0 55px rgba(218,166,65,.16),inset 0 0 35px rgba(255,255,255,.035);text-align:center;overflow:hidden}
+    .club-intro-title{font-size:clamp(21px,5vw,31px);font-weight:1000;color:#fff;text-shadow:0 3px 15px #000;margin:0 0 8px}
+    .club-intro-sub{font-size:12px;color:#d8bd7b;letter-spacing:1px;margin-bottom:22px}
+    .club-intro-versus{display:grid;grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr);align-items:center;gap:5px}
+    .club-intro-team{min-width:0;padding:12px 5px 10px;border-radius:18px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,rgba(18,39,65,.86),rgba(5,12,25,.9));animation:clubRise .7s both}
+    .club-intro-team.adalah{background:linear-gradient(180deg,rgba(71,24,28,.82),rgba(16,10,18,.92));animation-delay:.12s}
+    .club-intro-team img{display:block;width:clamp(92px,24vw,145px);height:clamp(92px,24vw,145px);object-fit:contain;margin:0 auto 8px;filter:drop-shadow(0 0 13px rgba(255,207,93,.45))}
+    .club-intro-team strong{display:block;font-size:clamp(15px,4vw,21px);font-weight:1000;color:#fff}
+    .club-intro-team small{display:block;margin-top:3px;font-size:9px;color:#cbd5e1;letter-spacing:1px}
+    .club-intro-vs{font-size:25px;font-weight:1000;font-style:italic;color:#f7ca63;text-shadow:0 0 18px #e99b2b;animation:vsPulse .8s ease-in-out infinite alternate}
+    .club-intro-count{margin:22px auto 0;width:84px;height:84px;border-radius:50%;display:grid;place-items:center;border:2px solid #d9ad51;background:radial-gradient(circle,#30210d,#080d18 70%);box-shadow:0 0 24px rgba(240,184,76,.28)}
+    #club-intro-number{font-size:43px;line-height:1;font-weight:1000;color:#ffd36a;text-shadow:0 0 15px #f59e0b}
+    .club-intro-foot{margin-top:12px;font-size:12px;color:#dbeafe;font-weight:800}
+    @keyframes clubRise{from{opacity:0;transform:translateY(22px) scale(.88)}to{opacity:1;transform:translateY(0) scale(1)}}
+    @keyframes vsPulse{from{transform:scale(.92);filter:brightness(.85)}to{transform:scale(1.12);filter:brightness(1.3)}}
+    @keyframes introSweep{from{transform:translateX(-35px)}to{transform:translateX(35px)}}
+    @media(max-width:380px){.club-intro-card{padding:19px 9px 16px}.club-intro-versus{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr)}.club-intro-team{padding:9px 3px}.club-intro-team img{width:clamp(82px,22vw,112px);height:clamp(82px,22vw,112px)}}
   </style>
 </head>
 <body>
   <button id="screen-back" type="button" aria-label="رجوع" title="رجوع">↶</button>
+  <section id="club-intro" aria-hidden="true">
+    <div class="club-intro-card">
+      <h2 class="club-intro-title">يوم المباراة</h2>
+      <div class="club-intro-sub">مواجهة تجريبية • 5 أهداف للفوز</div>
+      <div class="club-intro-versus">
+        <div class="club-intro-team">
+          <img src="assets/shomoukh.webp" alt="شعار نادي الشموخ">
+          <strong>الشموخ</strong><small>AL SHOMOUKH CLUB</small>
+        </div>
+        <div class="club-intro-vs">VS</div>
+        <div class="club-intro-team adalah">
+          <img src="assets/adalah.webp" alt="شعار نادي العدالة">
+          <strong>العدالة</strong><small>AL ADALAH CLUB</small>
+        </div>
+      </div>
+      <div class="club-intro-count"><span id="club-intro-number">3</span></div>
+      <div class="club-intro-foot">استعد… صافرة البداية تقترب</div>
+    </div>
+  </section>
   <div id="app">
     <div id="top-hud">
       <div id="hud-row-1">
@@ -1847,6 +1888,8 @@
       }
       if (mode === 'online') isTrainingMode = false;
       matchMode = mode;
+      document.getElementById('club-intro')?.classList.remove('show');
+      document.getElementById('club-intro')?.setAttribute('aria-hidden', 'true');
       document.body.classList.add('match-running');
       currentStake = stake;
       opponentProfile = opp;
@@ -3786,12 +3829,30 @@
     document.getElementById('btn-close-invite')?.addEventListener('click', () => document.getElementById('invite-modal').classList.remove('active'));
     document.getElementById('btn-copy-invite')?.addEventListener('click', copyInviteLink);
     function openInviteWindow() { document.getElementById('invite-modal').classList.add('active'); fetchReferralStats(); }
+    let clubIntroTimer = null;
     document.getElementById('btn-train-match')?.addEventListener('click', () => {
       cleanupOnline();
       isTrainingMode = false;
       clubShowdownMode = true;
-      startMatch(0, { id: 'al-adalah-ai', name: 'نادي العدالة', emoji: '⚖️', wins: 0, points: 0 }, 'solo');
-      triggerToast('بدأت المواجهة: الشموخ ضد العدالة', '#d6a94c', '#ffe3a0', 1700);
+      const intro = document.getElementById('club-intro');
+      const count = document.getElementById('club-intro-number');
+      if (clubIntroTimer) clearInterval(clubIntroTimer);
+      intro?.classList.add('show');
+      intro?.setAttribute('aria-hidden', 'false');
+      let seconds = 3;
+      if (count) count.textContent = String(seconds);
+      clubIntroTimer = setInterval(() => {
+        seconds -= 1;
+        if (count) count.textContent = seconds > 0 ? String(seconds) : 'انطلق!';
+        if (seconds <= 0) {
+          clearInterval(clubIntroTimer);
+          clubIntroTimer = null;
+          intro?.classList.remove('show');
+          intro?.setAttribute('aria-hidden', 'true');
+          startMatch(0, { id: 'al-adalah-ai', name: 'نادي العدالة', emoji: '⚖️', wins: 0, points: 0 }, 'solo');
+          triggerToast('بدأت المواجهة: الشموخ ضد العدالة', '#d6a94c', '#ffe3a0', 1700);
+        }
+      }, 1000);
     });
 
     function handleTelegramStartParam() {
