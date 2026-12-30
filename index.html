@@ -2636,27 +2636,40 @@
       const sp = sprites[d.type === 'keeper' ? (isG ? 'gk_green' : 'gk_red') : (isG ? 'player_green' : 'player_red')];
       ctx.drawImage(sp, ix - d.r - SPRITE_PAD, iy - d.r - SPRITE_PAD, sz, sz);
       if (clubShowdownMode && (d.type === 'player' || d.type === 'keeper')) {
-        const crest = clubCrests[d.team];
-        if (crest && crest.complete && crest.naturalWidth) {
-          // طباعة الشعار على كامل سطح المضرب/الحارس مع قص دائري وملء المساحة دون ترك فراغات.
-          const radius = d.r * (d.type === 'keeper' ? 0.96 : 0.98);
+        // الشموخ للاعب الحالي، والعدالة للخصم؛ لا نعتمد على اسم لون الفريق.
+        const isOpponent = d.team !== myTeam();
+        const crest = isOpponent ? clubCrests.green : clubCrests.red;
+        const ringColor = isOpponent ? '#e54848' : '#facc15';
+        if (crest && crest.complete && crest.naturalWidth > 0) {
+          const radius = d.r * (d.type === 'keeper' ? 0.985 : 0.995);
           const diameter = radius * 2;
-          const imageRatio = crest.naturalWidth / crest.naturalHeight;
-          let sx = 0, sy = 0, sw = crest.naturalWidth, sh = crest.naturalHeight;
-          if (imageRatio > 1) { sw = crest.naturalHeight; sx = (crest.naturalWidth - sw) / 2; }
-          else if (imageRatio < 1) { sh = crest.naturalWidth; sy = (crest.naturalHeight - sh) / 2; }
           ctx.save();
           ctx.beginPath(); ctx.arc(ix, iy, radius, 0, Math.PI * 2); ctx.clip();
-          ctx.globalAlpha = 0.98;
-          ctx.shadowColor = d.team === 'red' ? '#facc15' : '#60a5fa';
-          ctx.shadowBlur = d.type === 'keeper' ? 10 : 7;
-          ctx.drawImage(crest, sx, sy, sw, sh, ix - radius, iy - radius, diameter, diameter);
+          const base = ctx.createRadialGradient(ix - radius * 0.28, iy - radius * 0.32, 1, ix, iy, radius);
+          base.addColorStop(0, isOpponent ? '#263b63' : '#273d55');
+          base.addColorStop(1, isOpponent ? '#090e1b' : '#070d15');
+          ctx.fillStyle = base; ctx.fillRect(ix - radius, iy - radius, diameter, diameter);
+          // احتواء الشعار كاملاً مع الحفاظ على نسبته حتى لا يُقص التاج أو أسفل الدرع.
+          const scale = Math.min((diameter * 0.94) / crest.naturalWidth, (diameter * 0.94) / crest.naturalHeight);
+          const drawW = crest.naturalWidth * scale;
+          const drawH = crest.naturalHeight * scale;
+          ctx.globalAlpha = 1;
+          ctx.shadowColor = ringColor; ctx.shadowBlur = d.type === 'keeper' ? 12 : 9;
+          ctx.drawImage(crest, ix - drawW / 2, iy - drawH / 2, drawW, drawH);
           ctx.restore();
           ctx.save();
           ctx.beginPath(); ctx.arc(ix, iy, radius, 0, Math.PI * 2);
-          ctx.strokeStyle = d.team === 'red' ? '#facc15' : '#60a5fa';
-          ctx.lineWidth = d.type === 'keeper' ? 3 : 2.2;
-          ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 8; ctx.stroke(); ctx.restore();
+          ctx.strokeStyle = ringColor; ctx.lineWidth = d.type === 'keeper' ? 3.2 : 2.5;
+          ctx.shadowColor = ringColor; ctx.shadowBlur = 10; ctx.stroke(); ctx.restore();
+        } else {
+          // بديل واضح مؤقتاً إذا تأخر تحميل ملف الشعار.
+          ctx.save();
+          ctx.beginPath(); ctx.arc(ix, iy, d.r * 0.94, 0, Math.PI * 2);
+          ctx.fillStyle = isOpponent ? '#17284c' : '#152b40'; ctx.fill();
+          ctx.strokeStyle = ringColor; ctx.lineWidth = 2.5; ctx.stroke();
+          ctx.fillStyle = '#fff'; ctx.font = 'bold ' + Math.max(9, d.r * 0.75) + 'px sans-serif';
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(isOpponent ? 'ع' : 'ش', ix, iy); ctx.restore();
         }
       }
     }
