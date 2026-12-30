@@ -3670,6 +3670,8 @@
     document.getElementById('btn-close-hub').addEventListener('click', () => hubModalEl.classList.remove('active'));
     document.getElementById('btn-end-hub').addEventListener('click', () => {
       endModalEl.classList.remove('active');
+      clubShowdownMode = false;
+      clubAIThinking = false;
       if (isTrainingMode) {
         isTrainingMode = false;
         openHub('tab-bet');
@@ -3691,6 +3693,12 @@
 
     document.getElementById('btn-play-again').addEventListener('click', () => {
       endModalEl.classList.remove('active');
+      if (clubShowdownMode) {
+        clubAIThinking = false;
+        startMatch(0, { id: 'al-adalah-ai', name: 'نادي العدالة', emoji: '⚖️', wins: 0, points: 0 }, 'solo');
+        triggerToast('جولة جديدة: الشموخ ضد العدالة', '#d6a94c', '#ffe3a0', 1400);
+        return;
+      }
       if (isTrainingMode) {
         isTrainingMode = false;
         renderBetsTab();
