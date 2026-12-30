@@ -1317,8 +1317,9 @@
     let fieldCache = null;
     const sprites = { gk_green: null, gk_red: null, player_green: null, player_red: null, ball: null };
     const clubCrests = { red: new Image(), green: new Image() };
-    clubCrests.red.src = 'https://raw.githubusercontent.com/lwsyfrlwsyfry717-dot/kora-flick-web/main/assets/shomoukh.webp';
-    clubCrests.green.src = 'https://raw.githubusercontent.com/lwsyfrlwsyfry717-dot/kora-flick-web/main/assets/adalah.webp';
+    // تحميل شعارات المواجهة من نفس استضافة اللعبة لتجنب حجب raw.githubusercontent أو اختلاف CORS.
+    clubCrests.red.src = './assets/shomoukh.webp?v=2';
+    clubCrests.green.src = './assets/adalah.webp?v=2';
     function createOffscreen(wPx, hPx) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(wPx)); c.height = Math.max(1, Math.round(hPx)); return c; }
 
     let particles = [];
@@ -2637,8 +2638,8 @@
       ctx.drawImage(sp, ix - d.r - SPRITE_PAD, iy - d.r - SPRITE_PAD, sz, sz);
       if (clubShowdownMode && (d.type === 'player' || d.type === 'keeper')) {
         // الشموخ للاعب الحالي، والعدالة للخصم؛ لا نعتمد على اسم لون الفريق.
-        const isOpponent = d.team !== myTeam();
-        const crest = isOpponent ? clubCrests.green : clubCrests.red;
+        const isOpponent = d.team === 'green';
+        const crest = d.team === 'green' ? clubCrests.green : clubCrests.red;
         const ringColor = isOpponent ? '#e54848' : '#facc15';
         if (crest && crest.complete && crest.naturalWidth > 0) {
           const radius = d.r * (d.type === 'keeper' ? 0.985 : 0.995);
