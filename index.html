@@ -793,7 +793,7 @@
             <span id="hub-points" style="display:none;">12</span><span id="online-stake-lbl" style="display:none;">6</span>
           </button>
           <button class="lobby-quick-btn gold" id="btn-train-match">
-            <span class="lobby-action-copy"><span class="lobby-action-title">التدريب الفردي</span><span class="lobby-action-sub">طوّر مهارتك قبل المنافسة</span></span>
+            <span class="lobby-action-copy"><span class="lobby-action-title">الشموخ × العدالة</span><span class="lobby-action-sub">مواجهة تجريبية ضد خصم ذكي قوي</span></span>
             <svg class="lobby-action-art kf-real-art" viewBox="0 0 190 145" aria-hidden="true"><defs><linearGradient id="tF" x2="1" y2="1"><stop stop-color="#b8f0c8"/><stop offset=".45" stop-color="#32996c"/><stop offset="1" stop-color="#0d503e"/></linearGradient><linearGradient id="tS" x2="0" y2="1"><stop stop-color="#145e48"/><stop offset="1" stop-color="#082d29"/></linearGradient><radialGradient id="tB" cx="30%" cy="25%"><stop stop-color="#fff"/><stop offset="1" stop-color="#607984"/></radialGradient><filter id="tSh"><feGaussianBlur stdDeviation="5"/></filter></defs><ellipse cx="96" cy="130" rx="82" ry="8" fill="#000" opacity=".38" filter="url(#tSh)"/><path d="M14 111 38 20h113l24 91Z" fill="url(#tS)" stroke="#b8f5d4" stroke-width="2"/><path d="M14 111 38 20h113l24 91Z" fill="url(#tF)"/><path d="M38 20v91m113-91v91M94 20v91M22 77h137M52 111V57h85v54M52 57h85" fill="none" stroke="#e9fff1" stroke-opacity=".8" stroke-width="2"/><ellipse cx="95" cy="92" rx="28" ry="8" fill="#002319" opacity=".45"/><circle cx="95" cy="76" r="23" fill="url(#tB)" stroke="#fff" stroke-width="2"/><path d="m95 62 9 6-3 11H89l-4-11Zm-18 7 10-3m17 5 10-4m-29 22 7-12m20 12-4-12" fill="#172c35" stroke="#172c35" stroke-width="1.6"/><path d="M81 58q10-10 20-5" fill="none" stroke="#fff" stroke-width="2.5" opacity=".8" stroke-linecap="round"/></svg>
           </button>
           <div class="lobby-grid-2" style="grid-template-columns:1fr;">
@@ -1270,10 +1270,14 @@
     let toastTimeout = null, emojiTimeout = null, physicsAccum = 0;
     let keeperLineFlashTop = 0, keeperLineFlashBot = 0, goalFlashTop = 0, goalFlashBot = 0, goalResetStyle = 0, remoteAimDiscId = null, aimPowerSmooth = 0;
     let discs = [], activeDisc = null, pointerPos = null, dragging = false, isTrainingMode = false;
+    let clubShowdownMode = false, clubAIThinking = false;
     let lastScoreStr = '', lastTimerStr = '', lastTurnKey = '';
 
     let fieldCache = null;
     const sprites = { gk_green: null, gk_red: null, player_green: null, player_red: null, ball: null };
+    const clubCrests = { red: new Image(), green: new Image() };
+    clubCrests.red.src = 'https://raw.githubusercontent.com/lwsyfrlwsyfry717-dot/kora-flick-web/main/assets/shomoukh.webp';
+    clubCrests.green.src = 'https://raw.githubusercontent.com/lwsyfrlwsyfry717-dot/kora-flick-web/main/assets/adalah.webp';
     function createOffscreen(wPx, hPx) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(wPx)); c.height = Math.max(1, Math.round(hPx)); return c; }
 
     let particles = [];
@@ -1696,6 +1700,7 @@
       if (tKey !== lastTurnKey) {
         lastTurnKey = tKey;
         if (phase === 'game_over') { turnTextEl.textContent = 'انتهت المباراة'; turnTextEl.style.color = '#facc15'; }
+        else if (clubShowdownMode) { turnTextEl.textContent = turn === 'red' ? 'دور الشموخ' : 'العدالة يفكر...'; turnTextEl.style.color = turn === 'red' ? '#facc15' : '#93c5fd'; }
         else if (isTrainingMode) { turnTextEl.textContent = 'تدريب فردي'; turnTextEl.style.color = '#facc15'; }
         else if (matchMode === 'spectate' && spectateMatchRef) {
           turnTextEl.textContent = turn === 'red' ? `دور ${spectateMatchRef.p2.name}` : `دور ${spectateMatchRef.p1.name}`;
@@ -1827,7 +1832,7 @@
           makeDisc('p_red_1', 'player', 'red', redPX, redPY, R_PLAYER, 2.15, 0.85)
         ];
       }
-      activeDisc = null; pointerPos = null; dragging = false; remoteAimDiscId = null; goalLock = false; ballFade = 1; physicsAccum = 0; lastShotTeam = null;
+      activeDisc = null; pointerPos = null; dragging = false; remoteAimDiscId = null; goalLock = false; ballFade = 1; physicsAccum = 0; lastShotTeam = null; clubAIThinking = false;
       if (!keepOver) phase = 'aiming'; timer = 15; lastScoreStr = ''; lastTurnKey = ''; syncHud();
     }
 
@@ -2405,6 +2410,25 @@
         return;
       }
       if (phase === 'aiming') {
+        if (clubShowdownMode && turn === 'green') {
+          timer = 15;
+          if (!clubAIThinking) {
+            clubAIThinking = true;
+            setTimeout(() => {
+              clubAIThinking = false;
+              if (!clubShowdownMode || phase !== 'aiming' || turn !== 'green') return;
+              const ball = discs.find(d => d.type === 'ball');
+              const striker = discs.find(d => d.type === 'player' && d.team === 'green');
+              if (!ball || !striker) { turn = 'red'; timer = 15; syncHud(); return; }
+              const dx = ball.x - striker.x, dy = ball.y - striker.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const speed = getMaxSpeed(striker) * 0.92;
+              triggerToast('العدالة يسدد!', '#60a5fa', '#dbeafe', 850);
+              executeShot(striker, dx / len * speed, dy / len * speed);
+            }, 720);
+          }
+          syncHud(); return;
+        }
         timer -= dt;
         if (timer <= 0) {
           timer = 15;
@@ -2534,6 +2558,14 @@
       const isG = d.team !== myTeam();
       const sp = sprites[d.type === 'keeper' ? (isG ? 'gk_green' : 'gk_red') : (isG ? 'player_green' : 'player_red')];
       ctx.drawImage(sp, ix - d.r - SPRITE_PAD, iy - d.r - SPRITE_PAD, sz, sz);
+      if (clubShowdownMode && d.type === 'player') {
+        const crest = clubCrests[d.team];
+        if (crest && crest.complete && crest.naturalWidth) {
+          const cw = 27, ch = 31, cy = iy - d.r - ch - 3;
+          ctx.save(); ctx.shadowColor = d.team === 'red' ? '#facc15' : '#60a5fa'; ctx.shadowBlur = 8;
+          ctx.drawImage(crest, ix - cw / 2, cy, cw, ch); ctx.restore();
+        }
+      }
     }
 
     function drawAim() {
@@ -3698,8 +3730,10 @@
     function openInviteWindow() { document.getElementById('invite-modal').classList.add('active'); fetchReferralStats(); }
     document.getElementById('btn-train-match')?.addEventListener('click', () => {
       cleanupOnline();
-      isTrainingMode = true;
-      startMatch(0, { id: 'solo', name: 'تدريب فردي', emoji: '🎯', wins: 0, points: 0 }, 'solo');
+      isTrainingMode = false;
+      clubShowdownMode = true;
+      startMatch(0, { id: 'al-adalah-ai', name: 'نادي العدالة', emoji: '⚖️', wins: 0, points: 0 }, 'solo');
+      triggerToast('بدأت المواجهة: الشموخ ضد العدالة', '#d6a94c', '#ffe3a0', 1700);
     });
 
     function handleTelegramStartParam() {
