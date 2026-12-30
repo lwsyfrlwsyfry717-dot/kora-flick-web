@@ -2418,40 +2418,48 @@
               clubAIThinking = false;
               if (!clubShowdownMode || phase !== 'aiming' || turn !== 'green') return;
               const ball = discs.find(d => d.type === 'ball');
-              const striker = discs.find(d => d.type === 'player' && d.team === 'green');
               const humanKeeper = discs.find(d => d.type === 'keeper' && d.team === 'red');
-              if (!ball || !striker) { turn = 'red'; timer = 15; syncHud(); return; }
+              const attackers = discs.filter(d => d.type === 'player' && d.team === 'green');
+              if (!ball || !attackers.length) { turn = 'red'; timer = 15; syncHud(); return; }
 
-              // خصم تكتيكي: يختار زاوية التسديد بعيداً عن الحارس ثم يوجّه قرصه إلى نقطة تماس دقيقة.
-              const goalLeft = topGoalX + Math.max(8, goalW * 0.13);
-              const goalRight = topGoalX + goalW - Math.max(8, goalW * 0.13);
-              const lanes = [
-                { x: goalLeft + (goalRight - goalLeft) * 0.12, bonus: 1.08 },
-                { x: goalLeft + (goalRight - goalLeft) * 0.50, bonus: 0.88 },
-                { x: goalLeft + (goalRight - goalLeft) * 0.88, bonus: 1.08 }
-              ];
-              let target = lanes[0], bestScore = -Infinity;
+              // ذكاء هجومي متقدم: تقييم زوايا المرمى، موقع الحارس، المدافعين، واختيار أفضل لاعب للتسديد.
+              const goalLeft = botGoalX + goalW * 0.10;
+              const goalRight = botGoalX + goalW * 0.90;
+              const lanes = [0.08, 0.20, 0.35, 0.50, 0.65, 0.80, 0.92].map(t => ({
+                x: goalLeft + (goalRight - goalLeft) * t,
+                y: fBot - 5
+              }));
+              let target = lanes[0], bestLaneScore = -Infinity;
               for (const lane of lanes) {
-                const keeperGap = humanKeeper ? Math.abs(lane.x - humanKeeper.x) : goalW * 0.5;
-                const edgeRisk = Math.min(lane.x - topGoalX, topGoalX + goalW - lane.x);
-                const score = keeperGap * 1.35 + edgeRisk * 0.22 + lane.bonus * 12;
-                if (score > bestScore) { bestScore = score; target = lane; }
+                const keeperGap = humanKeeper ? Math.hypot(lane.x - humanKeeper.x, (fBot - humanKeeper.y) * 0.24) : goalW;
+                const edgeClearance = Math.min(lane.x - botGoalX, botGoalX + goalW - lane.x);
+                const blockers = discs.filter(d => d.team === 'red' && d.type !== 'ball' && d.type !== 'keeper')
+                  .reduce((risk, d) => risk + Math.max(0, 1 - Math.hypot(d.x - lane.x, d.y - (fBot - 55)) / 105) * 34, 0);
+                const score = keeperGap * 1.55 + edgeClearance * 0.20 - blockers;
+                if (score > bestLaneScore) { bestLaneScore = score; target = lane; }
               }
-              // المرمى الذي يدافع عنه الشموخ يقع أسفل الملعب؛ العدالة يستهدف الجهة الأبعد عن الحارس.
-              const aimX = target.x - ball.x;
-              const aimY = (fBot - 8) - ball.y;
-              const aimLen = Math.hypot(aimX, aimY) || 1;
-              const ux = aimX / aimLen, uy = aimY / aimLen;
-              const contactX = ball.x - ux * (ball.r + striker.r + 2.5);
-              const contactY = ball.y - uy * (ball.r + striker.r + 2.5);
+              const dx = target.x - ball.x, dy = target.y - ball.y;
+              const length = Math.hypot(dx, dy) || 1;
+              const ux = dx / length, uy = dy / length;
+              const contactX = ball.x - ux * (ball.r + 2);
+              const contactY = ball.y - uy * (ball.r + 2);
+              let striker = attackers[0], bestStrikerScore = Infinity;
+              for (const candidate of attackers) {
+                const cx = contactX - ux * (candidate.r + 2);
+                const cy = contactY - uy * (candidate.r + 2);
+                const distance = Math.hypot(cx - candidate.x, cy - candidate.y);
+                const travelPenalty = Math.max(0, candidate.y - ball.y) * 0.08;
+                const score = distance + travelPenalty;
+                if (score < bestStrikerScore) { bestStrikerScore = score; striker = candidate; }
+              }
               let shotX = contactX - striker.x, shotY = contactY - striker.y;
-              let shotLen = Math.hypot(shotX, shotY);
+              let shotLen = Math.hypot(shotX, shotY) || 1;
               if (shotLen < 1) { shotX = ux; shotY = uy; shotLen = 1; }
-              const approachPower = Math.min(1, Math.max(0.78, shotLen / (MAX_AIM_PULL * 1.6)));
-              const speed = getMaxSpeed(striker) * (0.91 + approachPower * 0.08);
-              triggerToast('العدالة يخطط للتسديدة...', '#60a5fa', '#dbeafe', 850);
+              const power = Math.min(1, Math.max(0.88, bestStrikerScore / (MAX_AIM_PULL * 1.4)));
+              const speed = getMaxSpeed(striker) * (0.97 + power * 0.03);
+              triggerToast('العدالة يقرأ الملعب ويختار زاوية التسديد!', '#60a5fa', '#dbeafe', 1050);
               executeShot(striker, shotX / shotLen * speed, shotY / shotLen * speed);
-            }, 640);
+            }, 520);
           }
           syncHud(); return;
         }
@@ -2584,21 +2592,28 @@
       const isG = d.team !== myTeam();
       const sp = sprites[d.type === 'keeper' ? (isG ? 'gk_green' : 'gk_red') : (isG ? 'player_green' : 'player_red')];
       ctx.drawImage(sp, ix - d.r - SPRITE_PAD, iy - d.r - SPRITE_PAD, sz, sz);
-      if (clubShowdownMode && d.type === 'player') {
+      if (clubShowdownMode && (d.type === 'player' || d.type === 'keeper')) {
         const crest = clubCrests[d.team];
         if (crest && crest.complete && crest.naturalWidth) {
-          // شعار النادي مطبوع داخل سطح قرص التسديد نفسه، وليس فوقه.
-          const badgeSize = Math.min(25, Math.max(18, d.r * 1.72));
+          // طباعة الشعار على كامل سطح المضرب/الحارس مع قص دائري وملء المساحة دون ترك فراغات.
+          const radius = d.r * (d.type === 'keeper' ? 0.96 : 0.98);
+          const diameter = radius * 2;
+          const imageRatio = crest.naturalWidth / crest.naturalHeight;
+          let sx = 0, sy = 0, sw = crest.naturalWidth, sh = crest.naturalHeight;
+          if (imageRatio > 1) { sw = crest.naturalHeight; sx = (crest.naturalWidth - sw) / 2; }
+          else if (imageRatio < 1) { sh = crest.naturalWidth; sy = (crest.naturalHeight - sh) / 2; }
           ctx.save();
-          ctx.beginPath(); ctx.arc(ix, iy, d.r * 0.91, 0, Math.PI * 2); ctx.clip();
+          ctx.beginPath(); ctx.arc(ix, iy, radius, 0, Math.PI * 2); ctx.clip();
+          ctx.globalAlpha = 0.98;
           ctx.shadowColor = d.team === 'red' ? '#facc15' : '#60a5fa';
-          ctx.shadowBlur = 5;
-          ctx.drawImage(crest, ix - badgeSize / 2, iy - badgeSize / 2, badgeSize, badgeSize);
+          ctx.shadowBlur = d.type === 'keeper' ? 10 : 7;
+          ctx.drawImage(crest, sx, sy, sw, sh, ix - radius, iy - radius, diameter, diameter);
           ctx.restore();
           ctx.save();
-          ctx.beginPath(); ctx.arc(ix, iy, d.r * 0.94, 0, Math.PI * 2);
-          ctx.strokeStyle = d.team === 'red' ? 'rgba(250,204,21,.95)' : 'rgba(96,165,250,.95)';
-          ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+          ctx.beginPath(); ctx.arc(ix, iy, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = d.team === 'red' ? '#facc15' : '#60a5fa';
+          ctx.lineWidth = d.type === 'keeper' ? 3 : 2.2;
+          ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 8; ctx.stroke(); ctx.restore();
         }
       }
     }
